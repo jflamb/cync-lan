@@ -1,11 +1,11 @@
 name: HACS validation
 
 on:
-  push:
-    branches:
-      - feature/ha-custom-component
+  workflow_call:
   pull_request:
+    branches: [main]
     paths:
+      - ".github/workflows/hacs_validate.yml"
       - "custom_components/**"
       - "hacs.json"
   schedule:
@@ -15,16 +15,26 @@ on:
 # One run per ref. Pushing twice in quick succession otherwise runs both
 # to completion, and only the newer result is meaningful.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: hacs_validate-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   hacs:
     name: HACS
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: HACS validation
-        uses: hacs/action@main
+        uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
+        # The validator fetches GitHub files independently of the checkout.
+        # With a reusable release run github.sha is the reviewed dispatch SHA.
+        env:
+          REPOSITORY_REF: ${{ github.event.pull_request.head.sha || github.sha }}
         with:
           category: integration
+          comment: "false"

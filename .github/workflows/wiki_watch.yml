@@ -60,7 +60,7 @@ jobs:
           {
             printf '**@%s** edited: **%s**\n\n' "$SENDER" "$PAGES"
             printf '| | |\n|---|---|\n'
-            printf '| Commit | `%s` |\n' "${sha:0:8}"
+            printf "| Commit | \`%s\` |\n" "${sha:0:8}"
             printf '| External links added | %s |\n\n' "$links"
             printf 'Automatic notice, not an accusation - the wiki is open on\n'
             printf 'purpose, and most edits will be someone correcting a step\n'

@@ -9,7 +9,7 @@ name: Sync labels
 # undone, so that stays a deliberate manual act.
 on:
   push:
-    branches: [feature/ha-custom-component]
+    branches: [main]
     paths: [".github/labels.yml"]
   workflow_dispatch:
 
@@ -25,8 +25,9 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           sparse-checkout: .github/labels.yml
           sparse-checkout-cone-mode: false
 
