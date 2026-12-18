@@ -1,0 +1,28 @@
+{
+  "domain": "cync_lan",
+  "name": "Cync LAN",
+  "bluetooth": [
+    {
+      "local_name": "telink_mesh1",
+      "manufacturer_id": 529
+    }
+  ],
+  "codeowners": [
+    "@Proxy-alt"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "dhcp": [
+    {
+      "hostname": "ge_*"
+    }
+  ],
+  "documentation": "https://github.com/Proxy-alt/cync-lan",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/Proxy-alt/cync-lan/issues",
+  "requirements": [
+    "cync-lan>=0.16.2"
+  ],
+  "version": "2.15.1"
+}
