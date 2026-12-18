@@ -131,7 +131,7 @@ rules:
       properly by extracting that code into its own cync-lan package,
       published to PyPI, on a new `core` branch. manifest.json's
       requirements now lists a real, pinned, independently-versioned PyPI
-      dependency (cync-lan>=0.1.0) instead of a vendored copy; the
+      dependency (cync-lan) instead of a vendored copy. The
       vendor/ directory and const.py's sys.path bootstrap are gone. uvloop
       remains out of requirements entirely (no PyPI wheels for newer
       CPython ABIs yet) - it's still only referenced under TYPE_CHECKING

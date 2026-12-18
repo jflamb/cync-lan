@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       publish:
-        description: Publish the validated release on GitHub
+        description: Request publication after validation and owner approval
         type: boolean
         default: false
 
@@ -57,9 +57,11 @@ jobs:
 
   publish:
     needs: [prepare, tests, hacs, hassfest]
+    environment: hacs-release
     if: inputs.publish && github.ref == 'refs/heads/main' && github.sha == inputs.expected_sha
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
       - name: Publish only the reviewed main commit with a new tag
@@ -70,6 +72,13 @@ jobs:
           NOTES: ${{ needs.prepare.outputs.notes }}
         run: |
           set -euo pipefail
+          # An environment can be recreated without protection rules. Require
+          # a recorded owner approval for this run even if the gate is absent.
+          approvals=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/approvals")
+          jq -e --arg owner "$GITHUB_REPOSITORY_OWNER" '
+            any(.[]; .state == "approved" and .user.login == $owner
+                and any(.environments[]; .name == "hacs-release"))
+          ' <<< "$approvals" > /dev/null || { echo "::error::Missing owner approval"; exit 1; }
           tag="v$VERSION"
           test -n "$NOTES"
           printf '%s' "$NOTES" | base64 --decode > "$RUNNER_TEMP/release.md"

@@ -7,7 +7,7 @@ This fork publishes GitHub releases for HACS. HACS reads
 ## Prepare the release
 
 1. Update the version in `custom_components/cync_lan/manifest.json`. Put a
-   matching heading such as `### 2.16.1` first in the component's
+   matching heading such as `### 2.16.2` first in the component's
    `CHANGELOG.md`. Describe user-visible changes and any migration steps.
 2. Open a PR against `main`. Check the full Home Assistant 2026.7.3 suite,
    the 2026.12.2 registry check, strict mypy, release metadata and CodeQL.
@@ -17,29 +17,35 @@ This fork publishes GitHub releases for HACS. HACS reads
    Component changes also run HACS and Hassfest. Resolve review findings and
    wait for all listed checks before merging.
 3. Copy the full reviewed merge SHA from GitHub. Confirm it still matches
-   `main`. Start a dry run with the manifest version, without a leading `v`.
+   `main`. Start one run for the manifest version without a leading `v`.
+   Use `publish=true` to request approval in this run. Use `publish=false`
+   only for a rehearsal that must end without creating a release.
 
 ```sh
 repo=jflamb/cync-lan
 sha="replace-with-full-merge-sha"
-version=2.16.1
+version=2.16.2
 gh workflow run prerelease_ha_integration.yml --repo "$repo" --ref main \
-  -f expected_sha="$sha" -f version="$version" -f publish=false
+  -f expected_sha="$sha" -f version="$version" -f publish=true
 gh run list --repo "$repo" --workflow prerelease_ha_integration.yml --commit "$sha"
 ```
 
-Open the run in Actions. Verify the notes in the summary and check that the
-HACS log shows `Repository: jflamb/cync-lan@<full-merge-sha>`. The validator
-fetches files remotely, so the workflow sets `REPOSITORY_REF` to the exact
-candidate. Stop if the logged revision differs. Wait for all validation jobs. The publish job stays skipped during a dry run.
+## Approve the same run
 
-## Publish after approval
+The repository owner must be a required reviewer of the `hacs-release`
+environment. Limit deployments to `main`. Allow the owner to review a run they
+started so a single maintainer can operate the fork. The publish job also
+checks the approval history for this run. Missing approval stops publication.
 
-Run the same command with `-f publish=true` for the approved SHA and version.
-The workflow checks out the dispatch commit, validates the metadata and
-reruns pytest, strict mypy, HACS and Hassfest. Only the publish job can write
-to the repository. It checks that the tag is unused and `main` still matches
-the reviewed SHA, then creates the GitHub release at that commit.
+Open the run in Actions and wait for validation. Verify the SHA, version and
+release notes in the summary. Check that the HACS log shows
+`Repository: jflamb/cync-lan@<full-merge-sha>`. Reject the deployment on any
+mismatch. After publication has been authorized, choose **Review deployments**,
+select **hacs-release** and approve. Keep the same workflow run.
+
+Only the publish job can write to the repository. It rechecks that the tag
+is unused and that `main` still matches the approved SHA before publishing.
+If main moved, review the new revision and start a fresh run.
 
 Verify the release and tag. Stop if the tag points elsewhere. Never move a
 published tag. Prepare a new patch version for corrections.
@@ -69,8 +75,8 @@ An unavailable source produces a warning. Rerun the watch for missing data.
 
 Compare fixes with the local group action, port applicable changes in a PR
 and test them. Advance `BASE` in `scripts/check_upstream.py` after reviewing
-the upstream integration diff. For a library update, adjust the tested pin
-in `requirements_test.txt` and review the manifest's minimum version. When
+the upstream integration diff. For a library update, update the exact pin in
+`requirements_test.txt` and `custom_components/cync_lan/manifest.json` together. When
 updating the shared docs mirror, compare its contents with the reviewed source
 and set `DOCS_TREE` in `scripts/check_release.py` to the result of
 `git rev-parse HEAD:docs` after committing the reviewed files.
