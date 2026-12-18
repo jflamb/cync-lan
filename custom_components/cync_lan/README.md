@@ -1,4 +1,6 @@
 <p align="center">
+
+For combined group control, see the [setup and rollback guide](https://github.com/jflamb/cync-lan/blob/main/GROUP_COMBO.md).
   <picture>
     <!-- The mark is black on transparent, so it is close to invisible on
          GitHub's dark theme without this. -->
@@ -6,6 +8,8 @@
     <img src="brand/logo@2x.png" alt="Cync LAN" width="420">
   </picture>
 </p>
+
+For combined group control, see the [setup and rollback guide](https://github.com/jflamb/cync-lan/blob/main/GROUP_COMBO.md).
 
 # Cync LAN (Home Assistant custom_component)
 
@@ -19,7 +23,7 @@ below). Once connected, all device control and state updates happen entirely
 on your local network - no cloud round-trip at runtime.
 
 This integration is a thin Home Assistant adapter around the
-[`cync-lan`](https://github.com/Proxy-alt/cync-lan) Python package, which
+[`cync-lan`](https://github.com/Proxy-alt/cync-lan-lib) Python package, which
 does the actual protocol work (see [Known limitations](#known-limitations)
 for what that dependency relationship means in practice).
 
@@ -56,7 +60,7 @@ history (independent of the underlying `cync-lan` package's own versioning
 #### Via HACS (recommended)
 
 1. In HACS, go to **Integrations → ⋮ (top right) → Custom repositories**.
-2. Add `https://github.com/Proxy-alt/cync-lan`, category **Integration**.
+2. Add `https://github.com/jflamb/cync-lan`, category **Integration**.
 3. Find "Cync LAN" in HACS and install it.
 4. Restart Home Assistant.
 
@@ -138,7 +142,7 @@ real-time state updates.
 Device support is inherited entirely from the `cync-lan` dependency's
 device-type table, built from real packet captures rather than an official
 spec (Cync has never published one). See
-[`docs/known_devices.md`](https://github.com/Proxy-alt/cync-lan/blob/python/docs/known_devices.md)
+[`docs/known_devices.md`](https://github.com/jflamb/cync-lan/blob/main/docs/known_devices.md)
 in that repository for the current list of confirmed device types and their
 capabilities.
 
@@ -615,9 +619,9 @@ own repository:
 |---|---|---|
 | `cync-lan` | [`cync-lan-lib`](https://github.com/Proxy-alt/cync-lan-lib) | The protocol library this integration depends on |
 | `cync-lan-mqtt` | [`cync-lan-mqtt`](https://github.com/Proxy-alt/cync-lan-mqtt) | Standalone Docker/MQTT daemon - an alternative to this integration |
-| `cync_lan` custom_component | [`cync-lan`](https://github.com/Proxy-alt/cync-lan) | **This** |
+| `cync_lan` custom_component | [`cync-lan`](https://github.com/jflamb/cync-lan) | **This** |
 
-The repository's [root README](https://github.com/Proxy-alt/cync-lan/blob/feature/ha-custom-component/README.md)
+The repository's [root README](https://github.com/jflamb/cync-lan/blob/main/README.md)
 compares the three and explains when you would want each.
 
 ## Credits
@@ -643,9 +647,9 @@ would exist without the people below.
   on the Home Assistant App.
 
 Full license texts for all of the above are reproduced in
-[LICENSE-3RD-PARTY](https://github.com/Proxy-alt/cync-lan/blob/feature/ha-custom-component/LICENSE-3RD-PARTY).
+[LICENSE-3RD-PARTY](https://github.com/jflamb/cync-lan/blob/main/LICENSE-3RD-PARTY).
 
 ## License
 
 MIT, same as the original - see
-[LICENSE](https://github.com/Proxy-alt/cync-lan/blob/feature/ha-custom-component/LICENSE).
+[LICENSE](https://github.com/jflamb/cync-lan/blob/main/LICENSE).

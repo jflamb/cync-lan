@@ -88,16 +88,18 @@ async def test_setup_entry_success(hass, tmp_path):
 
 
 @pytest.mark.parametrize("opted_in", [True, False])
-async def test_experimental_services_follow_entry_setup_and_reload(hass, tmp_path, opted_in):
+@pytest.mark.parametrize("combo", [True, False])
+async def test_services_follow_entry_setup_and_reload(hass, tmp_path, opted_in, combo):
     """Exercise HA's SETUP_IN_PROGRESS state on first setup and reload."""
     from custom_components.cync_lan.services import (
         SERVICE_SET_GROUP_COMBO,
+        SERVICE_SET_GROUP_COMBO_LEGACY,
         SERVICE_SET_INDICATOR_LED,
     )
 
     cfg_file = tmp_path / "cync_mesh.yaml"
     cfg_file.write_text("devices: {}")
-    entry = _make_entry(enable_experimental=opted_in, export_refresh_interval=0)
+    entry = _make_entry(enable_experimental=opted_in, enable_group_combo=combo, export_refresh_interval=0)
     entry.add_to_hass(hass)
     with (
         patch("cync_lan.const.CYNC_CONFIG_FILE_PATH", str(cfg_file)),
@@ -110,10 +112,12 @@ async def test_experimental_services_follow_entry_setup_and_reload(hass, tmp_pat
             for setup in (hass.config_entries.async_setup, hass.config_entries.async_reload):
                 assert await setup(entry.entry_id)
                 assert hass.services.has_service(DOMAIN, SERVICE_SET_INDICATOR_LED)
-                assert hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO) is opted_in
+                assert hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO) is combo
+                assert hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO_LEGACY) is opted_in
         finally:
             await hass.config_entries.async_unload(entry.entry_id)
         assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO)
+        assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO_LEGACY)
         assert not hass.services.has_service(DOMAIN, SERVICE_SET_INDICATOR_LED)
 
 
@@ -196,7 +200,12 @@ async def test_unload_entry_stops_server_and_platforms(hass, tmp_path):
     ):
         from custom_components.cync_lan import async_unload_entry
 
+        timers = entry.runtime_data.bridge._app_active_expiry_unsubs
+        cancel = MagicMock()
+        timers["app_active"] = cancel
         result = await async_unload_entry(hass, entry)
+        cancel.assert_called_once_with()
+        assert not timers
 
     assert result is True
     server.stop.assert_awaited_once()

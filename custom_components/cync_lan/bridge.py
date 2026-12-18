@@ -21,6 +21,7 @@ so that branch doesn't need an isinstance check to stay safe for both.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
@@ -139,6 +140,9 @@ class CyncLanBridge:
         # MQTT-retained-message concept it's built for doesn't apply here, so
         # this is just a stable stand-in string, not a real MQTT topic.
         self.topic = f"{DOMAIN}/{entry_id}"
+        # Serialize complete light commands on this mesh. A group delegating
+        # back to Home Assistant must not hold this lock while its members run.
+        self.light_write_lock = asyncio.Lock()
         # key: (dev_id, sub_id)
         self._states: dict[tuple[int, int], BridgeEntityState] = {}
         # raw topic->payload sink for the handful of informational
@@ -165,6 +169,13 @@ class CyncLanBridge:
         self._last_unknown_device_trigger: Optional[float] = None
         # BridgeEntityState field name -> its pending auto-clear timer.
         self._app_active_expiry_unsubs: dict[str, Callable[[], None]] = {}
+
+    @callback
+    def cancel_app_active_timers(self) -> None:
+        """Stop pending app-presence callbacks when the bridge unloads."""
+        for cancel in list(self._app_active_expiry_unsubs.values()):
+            cancel()
+        self._app_active_expiry_unsubs.clear()
 
     def _get(self, dev_id: int, sub_id: int = 0) -> BridgeEntityState:
         key = (dev_id, sub_id)

@@ -87,17 +87,22 @@ def _library_version() -> str:
         return f"<unknown: {err}>"
 
 
-def _integration_version(hass: HomeAssistant, entry: ConfigEntry) -> Any:
+async def _async_integration_version(hass: HomeAssistant, entry: ConfigEntry) -> Any:
     try:
-        integration = hass.data["integrations"][DOMAIN]
+        from homeassistant.loader import async_get_integration
+
+        integration = await async_get_integration(hass, DOMAIN)
         return str(integration.version)
     except Exception:  # noqa: BLE001
-        # Falls back to reading the manifest we ship next to this file.
-        try:
+        # Falls back to reading the manifest on the executor thread.
+        def _read_manifest_version() -> str:
             import json
 
             manifest = Path(__file__).parent / "manifest.json"
-            return json.loads(manifest.read_text())["version"]
+            return str(json.loads(manifest.read_text())["version"])
+
+        try:
+            return await hass.async_add_executor_job(_read_manifest_version)
         except Exception as err:  # noqa: BLE001
             return f"<unknown: {err}>"
 
@@ -226,11 +231,13 @@ async def async_get_config_entry_diagnostics(
     if isinstance(raw_sessions, dict):
         sessions = [_session_entry(ip, s) for ip, s in raw_sessions.items()]
 
+    integration_version = await _async_integration_version(hass, entry)
+    library_version = await hass.async_add_executor_job(_library_version)
     data = {
         # First, because it is the first question worth asking of any report.
         "versions": {
-            "integration": _integration_version(hass, entry),
-            "cync_lan_library": _library_version(),
+            "integration": integration_version,
+            "cync_lan_library": library_version,
             "home_assistant": HA_VERSION,
             "python": sys.version.split()[0],
         },

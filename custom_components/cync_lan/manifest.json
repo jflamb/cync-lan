@@ -12,7 +12,7 @@
     "plugs_switches"
   ],
   "codeowners": [
-    "@Proxy-alt"
+    "@jflamb"
   ],
   "config_flow": true,
   "dependencies": [],
@@ -21,12 +21,12 @@
       "hostname": "ge_*"
     }
   ],
-  "documentation": "https://github.com/Proxy-alt/cync-lan",
+  "documentation": "https://github.com/jflamb/cync-lan",
   "integration_type": "hub",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/Proxy-alt/cync-lan/issues",
+  "issue_tracker": "https://github.com/jflamb/cync-lan/issues",
   "requirements": [
     "cync-lan>=0.16.2"
   ],
-  "version": "2.15.1"
+  "version": "2.16.0"
 }

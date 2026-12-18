@@ -59,6 +59,7 @@
           "export_refresh_interval": "Hours between automatic device-list refreshes (0 to disable)",
           "enable_light_groups": "Create one aggregate entity per Cync device group ('Living Room', etc.) - a light group if its members are lights, a switch group if they're all switches",
           "hide_group_members": "Hide each group's individual member entities from dashboards",
+          "enable_group_combo": "Enable combined group control (set_group_combo) for exported light groups. Send one local command for power, brightness and color.",
           "enable_experimental": "Enable experimental commands (advanced) - adds the experimental_* actions for scenes, schedules, motion-sensor tuning and mesh queries. Their wire format is predicted, not confirmed against real hardware; they may do nothing, or something unintended. Also switches group entities from controlling each member individually to a single command addressed to the whole group, unconfirmed against real hardware.",
           "capture_unknown_packets": "Capture unrecognised packets to a log file (advanced) - writes the raw hex of anything connecting to the local port that isn't a Cync device. Use this to identify an unknown client; it is noisy, and needs a full Home Assistant restart to take effect, not just a reload.",
           "indicator_led_as_light": "Show the indicator ring as a light instead of separate controls",
@@ -477,6 +478,36 @@
         "scene_id": {
           "name": "Scene ID",
           "description": "The numeric ID of the scene to activate, as configured in the Cync app (0-255)."
+        }
+      }
+    },
+    "set_group_combo": {
+      "name": "Set group power and color together",
+      "description": "Send one combined command through a group member. Verify the result on the lights before trying another command.",
+      "fields": {
+        "device_id": {
+          "name": "Bridge device",
+          "description": "Select the Cync LAN Bridge for the exported group."
+        },
+        "group_id": {
+          "name": "Group ID",
+          "description": "Use the group address from the exported mesh. All members must be known lights."
+        },
+        "state": {
+          "name": "Power",
+          "description": "Turn the group on or off. For off, omit brightness and color to retain the reported mean brightness."
+        },
+        "brightness": {
+          "name": "Brightness",
+          "description": "Optional percentage for on. Defaults to the reported mean or 100% if unknown or zero."
+        },
+        "cct": {
+          "name": "White temperature",
+          "description": "Cync value from 0 (warm) to 100 (cool). Choose white or RGB for on."
+        },
+        "rgb": {
+          "name": "RGB color",
+          "description": "Optional color for on. Leave white temperature empty when using RGB."
         }
       }
     },

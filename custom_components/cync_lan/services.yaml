@@ -85,7 +85,7 @@ experimental_execute_scene:
         number:
           min: 0
           max: 255
-experimental_set_group_combo:
+set_group_combo: &group_combo
   fields:
     device_id:
       required: true
@@ -117,6 +117,7 @@ experimental_set_group_combo:
     rgb:
       selector:
         color_rgb: null
+experimental_set_group_combo: *group_combo
 experimental_set_group_power:
   fields:
     device_id:

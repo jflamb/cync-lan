@@ -1,4 +1,4 @@
-"""Experimental local group control using the pycync combined command."""
+"""Local group control using the pycync combined command."""
 
 from __future__ import annotations
 
