@@ -1,35 +1,13 @@
-# Path and branch rules for actions/labeler, applied to pull requests.
-#
-# Two signals are in play, and the branch one is the stronger. This repository
-# ships three separately-versioned artifacts from three branches, so the base
-# branch of a pull request identifies the artifact exactly, with no guessing.
-# Paths refine that, and catch PRs touching docs or protocol notes regardless
-# of which branch they target.
-#
-# Note the `any:` wrappers. Top-level match objects are AND-ed together, so a
-# label with a bare `base-branch` entry *and* a bare `changed-files` entry
-# would need both to match. Everything meant as "either of these" is wrapped.
-#
-# Paths that do not exist on a given branch simply never match, which is why
-# one config serves all three branches unchanged.
-
-"component: core":
-  - base-branch: "^core$"
-
+# Label each change by its paths on the integration branch.
 "component: mqtt":
-  - any:
-      - base-branch: "^python$"
-      - changed-files:
-          - any-glob-to-any-file:
-              - "web/**"
-              - "docker/**"
+  - changed-files:
+      - any-glob-to-any-file:
+          - "docker/**"
 
 "component: integration":
-  - any:
-      - base-branch: "^feature/ha-custom-component$"
-      - changed-files:
-          - any-glob-to-any-file:
-              - "custom_components/**"
+  - changed-files:
+      - any-glob-to-any-file:
+          - "custom_components/**"
 
 "component: docs":
   - changed-files:

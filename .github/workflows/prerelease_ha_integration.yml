@@ -1,179 +1,87 @@
-name: Release - HA integration
-
-# Automatically creates a GitHub release every time
-# custom_components/cync_lan/manifest.json's version changes on this
-# branch - see RELEASING.md. Tagged vX.Y.Z - distinct from the core
-# library's own cync-lan-vX.Y.Z tags, which are now cut in
-# Proxy-alt/cync-lan-lib, since the two are versioned and released
-# independently. Historical cync-lan-v* and cync-lan-mqtt-v* tags remain in
-# this repository, but nothing here may cut a release against them: HACS
-# reads the newest release in the list, not the Latest flag, and those tags
-# carry no custom_components/ directory.
-#
-# Release vs prerelease is decided from the version string alone, by the
-# "Classify the version" step below:
-#
-#   2.3.0     -> full release, marked Latest
-#   2.3.0b1   -> prerelease (a beta)
-#
-# The bN form is shared with the two PyPI packages on the core and python
-# branches, deliberately: their versions must be valid PEP 440, whose
-# pre-release segment is `b` followed by a number. One rule for all three
-# artifacts beats a per-artifact exception nobody remembers.
-#
-# This used to pass --prerelease unconditionally, on the reasoning that
-# every command is still EXPERIMENTAL so nothing is "stable". That cost
-# more than it bought: HACS hides prereleases unless the user ticks the
-# beta box per-repository, so the normal install path saw *no* versions at
-# all. Experimental-ness is documented in the README's Known limitations,
-# which is where it belongs - it is not what the prerelease flag is for.
-#
-# The filename still says "prerelease" so the Actions UI keeps this
-# workflow's run history, which is keyed by path.
+name: Release Cync LAN
 
 on:
-  push:
-    branches:
-      - feature/ha-custom-component
-    paths:
-      - "custom_components/cync_lan/manifest.json"
   workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Full reviewed commit on main
+        required: true
+        type: string
+      version:
+        description: Manifest version without the v prefix
+        required: true
+        type: string
+      publish:
+        description: Publish the validated release on GitHub
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
-  discussions: write
+  contents: read
 
-# Serialised, never cancelled. Two publishes racing can both pass the
-# "does this tag exist" check and then both try to upload; cancelling one
-# mid-flight is worse still, since the tag and GitHub release are created
-# before the PyPI upload and would be left behind without it.
 concurrency:
-  group: ${{ github.workflow }}
+  group: cync-lan-release
   cancel-in-progress: false
 
 jobs:
-  # Gate the release on the suite, the way publish_pypi_core.yml and
-  # publish_pypi_addon.yml already do. Without this the tag and GitHub
-  # release were created regardless - v2.0.0 shipped while Tests was red.
-  test:
+  prepare:
     runs-on: ubuntu-latest
+    outputs:
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # 3.14, not 3.13: requirements_test.txt pins
-          # pytest-homeassistant-custom-component >=0.13.346, and that
-          # release requires Python >=3.14. On 3.13 pip resolves no
-          # candidate at all and the install step fails before any test runs.
-          python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements_test.txt
-      # Retry: this repo releases cync-lan and this integration back to back,
-      # and PyPI's simple index can lag the publish API by a few minutes. A
-      # just-released pin then resolves locally but not on a fresh runner,
-      # which has produced three spurious red builds.
-      - name: Install dependencies
+          persist-credentials: false
+      - name: Validate the selected revision and prepare release notes
+        id: notes
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          for attempt in 1 2 3 4 5; do
-            pip install -r requirements_test.txt && exit 0
-            echo "attempt $attempt failed; the index may not have the "\
-                 "just-published cync-lan yet - waiting 30s"
-            sleep 30
-          done
-          exit 1
-      - run: pytest tests -q
+          python3 scripts/check_release.py
+          echo "notes=$(base64 -w0 "$RUNNER_TEMP/release.md")" >> "$GITHUB_OUTPUT"
+          echo "## v$REQUESTED_VERSION at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/release.md" >> "$GITHUB_STEP_SUMMARY"
 
-  prerelease:
-    needs: test
+  tests:
+    needs: prepare
+    uses: ./.github/workflows/tests.yml
+
+  hacs:
+    needs: prepare
+    uses: ./.github/workflows/hacs_validate.yml
+
+  hassfest:
+    needs: prepare
+    uses: ./.github/workflows/hassfest_validate.yml
+
+  publish:
+    needs: [prepare, tests, hacs, hassfest]
+    if: inputs.publish && github.ref == 'refs/heads/main' && github.sha == inputs.expected_sha
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Read the version from manifest.json
-        id: version
+      - name: Publish only the reviewed main commit with a new tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          NOTES: ${{ needs.prepare.outputs.notes }}
         run: |
-          version=$(python3 -c "import json; print(json.load(open('custom_components/cync_lan/manifest.json'))['version'])")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-
-      # The only place release-vs-prerelease is decided. Both shapes are
-      # matched explicitly and anything else is a hard error, so a typo
-      # ("2.3.O", "2.3") fails the run loudly instead of quietly shipping as
-      # the wrong kind - the failure mode that motivated this step.
-      - name: Classify the version
-        id: classify
-        run: |
-          version="${{ steps.version.outputs.version }}"
-          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            # The integration is the only artifact released from this
-            # repository, so its newest release is unambiguously Latest.
-            #
-            # Note that Latest is cosmetic as far as HACS is concerned: HACS
-            # takes the first non-draft, non-prerelease entry from the
-            # /releases list, in date order, and never reads the flag. That
-            # is exactly why the core library and the MQTT add-on had to move
-            # to their own repositories - see RELEASING.md. Nothing but this
-            # workflow may create a release here.
-            echo "flags=--latest" >> "$GITHUB_OUTPUT"
-            echo "kind=release" >> "$GITHUB_OUTPUT"
-            echo "discussion=--discussion-category Announcements" >> "$GITHUB_OUTPUT"
-          elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+b[0-9]+$ ]]; then
-            echo "flags=--prerelease" >> "$GITHUB_OUTPUT"
-            echo "kind=prerelease" >> "$GITHUB_OUTPUT"
-            echo "discussion=" >> "$GITHUB_OUTPUT"
-          else
-            echo "::error::Version '$version' is neither X.Y.Z (release) nor X.Y.ZbN (prerelease)."
+          set -euo pipefail
+          tag="v$VERSION"
+          test -n "$NOTES"
+          printf '%s' "$NOTES" | base64 --decode > "$RUNNER_TEMP/release.md"
+          test -s "$RUNNER_TEMP/release.md"
+          refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            echo "::error::Tag $tag already exists"
             exit 1
           fi
-
-      - name: Check whether this tag already exists
-        id: check
-        run: |
-          if git ls-remote --tags origin "refs/tags/${{ steps.version.outputs.tag }}" | grep -q .; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # A full release must have a hand-written CHANGELOG entry - gating on
-      # that is the point. A commit beta cannot have one: its version embeds
-      # the sha of the commit that carries it, so the entry could only be
-      # written by amending after the fact. Betas therefore fall back to a
-      # generated stub rather than failing the run.
-      - name: Extract this version's CHANGELOG section
-        if: steps.check.outputs.exists == 'false'
-        run: |
-          python3 - "${{ steps.version.outputs.version }}" custom_components/cync_lan/CHANGELOG.md "${{ steps.classify.outputs.kind }}" <<'PYEOF'
-          import re, sys
-          version, changelog_path, kind = sys.argv[1], sys.argv[2], sys.argv[3]
-          text = open(changelog_path, encoding="utf-8").read()
-          pattern = re.compile(rf"^### {re.escape(version)}$\n(.*?)(?=^### |\Z)", re.M | re.S)
-          match = pattern.search(text)
-          if match:
-              notes = match.group(1).strip()
-          elif kind == "prerelease":
-              notes = (
-                  f"Automated beta build of `{version}`.\n\n"
-                  "Betas do not require a CHANGELOG entry, and none was found "
-                  "for this version. Not a supported release."
-              )
-          else:
-              sys.exit(f"Could not find a CHANGELOG.md entry for version {version!r}")
-          with open("/tmp/release-notes.md", "w", encoding="utf-8") as f:
-              f.write(notes + "\n")
-          PYEOF
-
-      - name: Create the ${{ steps.classify.outputs.kind }}
-        if: steps.check.outputs.exists == 'false'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "${{ steps.version.outputs.tag }}" \
-            --title "cync_lan (Home Assistant custom_component) ${{ steps.version.outputs.tag }}" \
-            --notes-file /tmp/release-notes.md \
-            ${{ steps.classify.outputs.flags }} \
-            ${{ steps.classify.outputs.discussion }} \
-            --target "${{ github.sha }}"
+          current=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          test "$current" = "$GITHUB_SHA" || { echo "::error::main moved"; exit 1; }
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Cync LAN $tag" \
+            --notes-file "$RUNNER_TEMP/release.md"
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release view "$tag" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

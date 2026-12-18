@@ -1,0 +1,97 @@
+"""Protect the fork's revision checks, manual release and upstream watch."""
+
+import io
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+
+from scripts import check_release, check_upstream
+
+
+def workflow(name):
+    path = Path(__file__).resolve().parents[1] / ".github/workflows" / f"{name}.yml"
+    return yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+
+
+def test_release_has_no_push_trigger_and_defaults_to_dry_run():
+    release = workflow("prerelease_ha_integration")
+    assert set(release["on"]) == {"workflow_dispatch"}
+    inputs = release["on"]["workflow_dispatch"]["inputs"]
+    assert inputs["publish"]["default"] == "false"
+    job = release["jobs"]["publish"]
+    assert "inputs.publish" in job["if"]
+    assert "github.ref == 'refs/heads/main'" in job["if"]
+    assert set(job["needs"]) == {"prepare", "tests", "hacs", "hassfest"}
+    assert release["permissions"] == {"contents": "read"}
+    assert all("permissions" not in config for name, config in release["jobs"].items()
+               if name != "publish")
+
+
+@pytest.mark.parametrize("name", ["tests", "hassfest_validate", "hacs_validate", "codeql"])
+def test_ci_targets_main_without_duplicate_push_runs(name):
+    triggers = workflow(name)["on"]
+    assert triggers["pull_request"]["branches"] == ["main"]
+    assert "push" not in triggers
+
+
+def test_release_revision_and_notes():
+    sha = "a" * 40
+    check_release.check_target("refs/heads/main", sha, sha, "2.16.0", "2.16.0")
+    for ref, revision, version in [
+        ("refs/heads/other", sha, "2.16.0"),
+        ("refs/heads/main", "b" * 40, "2.16.0"),
+        ("refs/heads/main", sha[:12], "2.16.0"),
+        ("refs/heads/main", sha, "2.16.1"),
+    ]:
+        with pytest.raises(ValueError):
+            check_release.check_target(ref, revision, sha, version, "2.16.0")
+    notes = "### 2.16.0\n\nCombined group action.\n"
+    old = "### 2.15.1\nOther notes\n"
+    assert check_release.release_notes("2.16.0", notes + old) == "Combined group action."
+    for text in (notes + notes, old + notes, old, "### 2.16.0\n\n" + old):
+        with pytest.raises(ValueError):
+            check_release.release_notes("2.16.0", text)
+
+
+def test_upstream_change_filter(monkeypatch):
+    head = {"sha": check_upstream.BASE}
+    diff = {"status": "ahead", "files": [{"filename": "other.txt"}]}
+    monkeypatch.setattr(check_upstream, "github",
+                        lambda path: [head] if path.startswith("commits") else diff)
+    assert not check_upstream.integration()[0]
+    head["sha"] = "a" * 40
+    assert not check_upstream.integration()[0]
+    diff["files"][0]["previous_filename"] = "custom_components/cync_lan/light.py"
+    assert check_upstream.integration()[0]
+    diff["files"] = [{"filename": "other.txt"}] * 300
+    assert check_upstream.integration()[0]
+
+
+def test_library_watch_ignores_prereleases_and_yanked_files(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path("requirements_test.txt").write_text("cync-lan==0.16.2\n")
+    releases = {"0.16.2": [{"yanked": False}], "0.17.0b1": [{"yanked": False}],
+                "0.17.0": [{"yanked": True}]}
+    monkeypatch.setattr(check_upstream, "urlopen", lambda *a, **kw:
+                        io.StringIO(json.dumps({"releases": releases})))
+    assert not check_upstream.library()[0]
+    releases["0.16.10"] = [{"yanked": False}]
+    assert check_upstream.library()[0]
+
+
+def test_source_gap_does_not_hide_a_detected_update(monkeypatch, tmp_path):
+    report = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(report))
+
+    def unavailable():
+        raise TimeoutError
+
+    monkeypatch.setattr(check_upstream, "integration", unavailable)
+    monkeypatch.setattr(check_upstream, "library", lambda: (True, "New version"))
+    assert check_upstream.main() == 1
+    assert "unavailable" in report.read_text()
+    assert "New version" in report.read_text()
+    monkeypatch.setattr(check_upstream, "library", lambda: (False, "Current"))
+    assert check_upstream.main() == 0

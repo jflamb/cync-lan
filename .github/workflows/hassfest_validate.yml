@@ -1,11 +1,11 @@
 name: Hassfest validation
 
 on:
-  push:
-    branches:
-      - feature/ha-custom-component
+  workflow_call:
   pull_request:
+    branches: [main]
     paths:
+      - ".github/workflows/hassfest_validate.yml"
       - "custom_components/**"
   schedule:
     - cron: "0 0 * * *"
@@ -14,13 +14,18 @@ on:
 # One run per ref. Pushing twice in quick succession otherwise runs both
 # to completion, and only the newer result is meaningful.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: hassfest_validate-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   hassfest:
     name: Hassfest
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: home-assistant/actions/hassfest@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # master

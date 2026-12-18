@@ -1,14 +1,8 @@
 name: CodeQL
 
-# Advanced setup rather than GitHub's default, for two reasons: this repository
-# publishes three separately-released artifacts from three branches, so each
-# needs its own configuration, and the paths worth scanning here are narrow -
-# default setup would also analyse test fixtures and vendored code.
 on:
-  push:
-    branches: [feature/ha-custom-component]
   pull_request:
-    branches: [feature/ha-custom-component]
+    branches: [main]
   schedule:
     # Weekly. CodeQL's query packs are updated independently of this code, so a
     # scheduled run catches newly-published queries against unchanged source -
@@ -37,10 +31,12 @@ jobs:
         language: [python]
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: ${{ matrix.language }}
           # security-and-quality over the default: this is a protocol
@@ -50,6 +46,6 @@ jobs:
           config-file: ./.github/codeql/codeql-config.yml
 
       - name: Analyze
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           category: "/language:${{ matrix.language }}"
