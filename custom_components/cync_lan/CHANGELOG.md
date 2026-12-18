@@ -9,6 +9,16 @@ Docker/MQTT add-on's own version scheme - all three are versioned and
 released separately, even though this integration depends on `cync-lan` to
 do the actual protocol work.
 
+### 2.16.1
+
+- Link lights and other devices to the registered bridge without a second
+  device lookup. Supply the bridge ID when creating device information.
+- Limit stale-device cleanup to the owning configuration entry. Keep the
+  legacy bridge link and lookup on older Home Assistant versions.
+- Check registry behavior on Home Assistant 2026.12.2 alongside the full
+  2026.7.3 test suite. No changes to entity IDs or group control settings
+  are required.
+
 ### 2.16.0
 
 - Enable combined group control independently in General settings. The new

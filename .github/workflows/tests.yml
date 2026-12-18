@@ -48,7 +48,16 @@ jobs:
           done
           python -m pip install -r requirements_test.txt
 
-      - name: Run tests
+      # The pytest plugin pins Core 2026.7.3. Exercise the new device registry
+      # in a clean environment with the same cync-lan pin and no pytest plugin.
+      - name: Check Home Assistant 2026.12.2 device registry
+        run: |
+          runtime="$RUNNER_TEMP/ha-registry"
+          python -m venv "$runtime"
+          "$runtime/bin/python" -m pip install -c requirements_test.txt homeassistant==2026.12.2 cync-lan
+          "$runtime/bin/python" -m scripts.check_ha_registry
+
+      - name: Run tests on Home Assistant 2026.7.3
         run: pytest tests -q
 
       - name: Type check

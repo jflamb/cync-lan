@@ -337,12 +337,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Register the bridge device up front so every platform's devices can link to
     # it by registry id (via_device_id) regardless of platform setup order.
-    dr.async_get(hass).async_get_or_create(
+    bridge_device = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, entry.entry_id)},
         manufacturer=MANUFACTURER,
         name="Cync LAN Bridge",
     )
+    bridge.bridge_device_id = bridge_device.id
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(async_update_services))
@@ -440,9 +441,16 @@ def _remove_stale_devices(
     hass: HomeAssistant, entry: ConfigEntry, removed_dev_ids: set[int]
 ) -> None:
     device_reg = dr.async_get(hass)
+    lookup = getattr(device_reg, "async_get_device_by_identifier", None)
     for dev_id in removed_dev_ids:
         identifier = (DOMAIN, f"{entry.entry_id}_{dev_id}")
-        device = device_reg.async_get_device(identifiers={identifier})
+        if lookup is not None:
+            device = lookup(identifier, entry.entry_id)
+        else:
+            # Older registries can share a device across integrations.
+            device = device_reg.async_get_device(identifiers={identifier})
+            if device is not None and device.config_entries != {entry.entry_id}:
+                continue
         if device is not None:
             device_reg.async_remove_device(device.id)
 

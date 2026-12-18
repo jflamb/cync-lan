@@ -115,3 +115,24 @@ def test_handle_update_is_marked_hass_callback():
     *eventually* called, not that it ran somewhere HA considers safe.
     """
     assert getattr(CyncLanEntity._handle_update, "_hass_callback", False) is True
+
+
+def test_device_info_uses_only_the_supported_bridge_link(monkeypatch):
+    from custom_components.cync_lan import entity
+
+    bridge = CyncLanBridge(MagicMock(), "entry1")
+    bridge.bridge_device_id = "registered-id"
+    constructor = MagicMock()
+    monkeypatch.setattr(entity, "DeviceInfo", constructor)
+    for modern in (False, True):
+        monkeypatch.setattr(entity, "_HAS_VIA_DEVICE_ID", modern)
+        light = CyncLanEntity(bridge, "entry1", _fake_node())
+        fields = constructor.call_args.kwargs
+        assert fields["identifiers"] == {(DOMAIN, "entry1_5")}
+        assert light.unique_id == "entry1_5"
+        if modern:
+            assert fields["via_device_id"] == "registered-id"
+            assert "via_device" not in fields
+        else:
+            assert fields["via_device"] == (DOMAIN, "entry1")
+            assert "via_device_id" not in fields
