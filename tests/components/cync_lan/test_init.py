@@ -87,6 +87,36 @@ async def test_setup_entry_success(hass, tmp_path):
     server.start.assert_awaited_once()
 
 
+@pytest.mark.parametrize("opted_in", [True, False])
+async def test_experimental_services_follow_entry_setup_and_reload(hass, tmp_path, opted_in):
+    """Exercise HA's SETUP_IN_PROGRESS state on first setup and reload."""
+    from custom_components.cync_lan.services import (
+        SERVICE_SET_GROUP_COMBO,
+        SERVICE_SET_INDICATOR_LED,
+    )
+
+    cfg_file = tmp_path / "cync_mesh.yaml"
+    cfg_file.write_text("devices: {}")
+    entry = _make_entry(enable_experimental=opted_in, export_refresh_interval=0)
+    entry.add_to_hass(hass)
+    with (
+        patch("cync_lan.const.CYNC_CONFIG_FILE_PATH", str(cfg_file)),
+        patch("cync_lan.server.nCyncServer", side_effect=lambda _: _mock_server()),
+        patch("cync_lan.utils.parse_config", new=AsyncMock(return_value={})),
+        patch.object(hass.config_entries, "async_forward_entry_setups", new=AsyncMock()),
+        patch.object(hass.config_entries, "async_unload_platforms", return_value=True),
+    ):
+        try:
+            for setup in (hass.config_entries.async_setup, hass.config_entries.async_reload):
+                assert await setup(entry.entry_id)
+                assert hass.services.has_service(DOMAIN, SERVICE_SET_INDICATOR_LED)
+                assert hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO) is opted_in
+        finally:
+            await hass.config_entries.async_unload(entry.entry_id)
+        assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO)
+        assert not hass.services.has_service(DOMAIN, SERVICE_SET_INDICATOR_LED)
+
+
 async def test_setup_entry_wires_unknown_device_callback_to_immediate_refresh(
     hass, tmp_path
 ):

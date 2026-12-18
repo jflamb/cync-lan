@@ -953,16 +953,24 @@ _CONFIRMED_SERVICES = frozenset({SERVICE_SET_INDICATOR_LED})
 _LEGACY_ALIASES = {SERVICE_SET_INDICATOR_LED_LEGACY: SERVICE_SET_INDICATOR_LED}
 
 
-def experimental_enabled(hass: HomeAssistant) -> bool:
-    """Whether any loaded Cync LAN entry has opted in to experimental
-    commands, via the hub's Configure screen."""
+def experimental_enabled(
+    hass: HomeAssistant, *, setting_up: ConfigEntry | None = None
+) -> bool:
+    """Include the entry finishing setup alongside previously loaded entries."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if setting_up is not None:
+        # HA marks it LOADED only after async_setup_entry returns. Include
+        # exactly this entry, leaving disabled or failed entries out.
+        entries = [*entries, setting_up]
     return any(
         entry.options.get(CONF_ENABLE_EXPERIMENTAL, DEFAULT_ENABLE_EXPERIMENTAL)
-        for entry in hass.config_entries.async_loaded_entries(DOMAIN)
+        for entry in entries
     )
 
 
-def async_setup_services(hass: HomeAssistant) -> None:
+def async_setup_services(
+    hass: HomeAssistant, *, setting_up: ConfigEntry | None = None
+) -> None:
     """Register the experimental services, but only if the user opted in.
 
     Every one of these sends a mesh command whose cmd_code is PREDICTED
@@ -980,7 +988,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
     """
     allowed = (
         set(_SERVICE_SCHEMAS)
-        if experimental_enabled(hass)
+        if experimental_enabled(hass, setting_up=setting_up)
         else set(_CONFIRMED_SERVICES)
     )
     _async_remove_services(hass, keep=allowed)
