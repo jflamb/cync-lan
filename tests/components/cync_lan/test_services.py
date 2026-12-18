@@ -1,4 +1,4 @@
-"""Tests for services.py's 9 experimental_* services."""
+"""Tests for Cync LAN actions and their opt-ins."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from custom_components.cync_lan.services import (
     SERVICE_REMOVE_DEVICE_FROM_SCENE,
     SERVICE_SET_GROUP_MEMBERSHIP,
     SERVICE_SET_GROUP_COMBO,
+    SERVICE_SET_GROUP_COMBO_LEGACY,
     SERVICE_SET_GROUP_POWER,
     SERVICE_SET_INDICATOR_LED,
     SERVICE_SET_MOTION_SENSOR_SCHEDULE,
@@ -158,12 +159,13 @@ def _make_entry(hass, dev_ids: list[int] = ()):
     return entry
 
 
-async def test_setup_registers_all_sixteen_services(hass):
+async def test_setup_registers_experimental_services(hass):
     async_setup_services(hass)
     assert hass.services.has_service(DOMAIN, SERVICE_SET_INDICATOR_LED)
     assert hass.services.has_service(DOMAIN, SERVICE_SET_MOTION_SENSOR_SETTINGS)
     assert hass.services.has_service(DOMAIN, SERVICE_EXECUTE_SCENE)
-    assert hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO)
+    assert hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO_LEGACY)
+    assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO)
     assert hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_POWER)
     assert hass.services.has_service(DOMAIN, SERVICE_IDENTIFY_RAW_DEVICE)
     assert hass.services.has_service(DOMAIN, SERVICE_SET_MOTION_SENSOR_SCHEDULE)
@@ -182,8 +184,10 @@ async def test_setup_registers_all_sixteen_services(hass):
 
 async def test_setup_services_is_idempotent(hass):
     async_setup_services(hass)
-    async_setup_services(hass)  # must not raise or double-register
-    assert hass.services.has_service(DOMAIN, SERVICE_SET_INDICATOR_LED)
+    registered = hass.services.async_services_for_domain(DOMAIN)
+    async_setup_services(hass)
+    assert SERVICE_SET_INDICATOR_LED in registered
+    assert hass.services.async_services_for_domain(DOMAIN) == registered
     async_unload_services(hass)
 
 
@@ -195,6 +199,7 @@ async def test_unload_removes_services_when_no_entries_loaded(hass):
     assert not hass.services.has_service(DOMAIN, SERVICE_SET_MOTION_SENSOR_SETTINGS)
     assert not hass.services.has_service(DOMAIN, SERVICE_EXECUTE_SCENE)
     assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO)
+    assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO_LEGACY)
     assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_POWER)
     assert not hass.services.has_service(DOMAIN, SERVICE_SET_MOTION_SENSOR_SCHEDULE)
     assert not hass.services.has_service(DOMAIN, SERVICE_DELETE_SCENE)
@@ -1657,7 +1662,7 @@ async def test_push_automation_rejects_action_missing_entity_id(hass):
 
 
 @contextlib.contextmanager
-def _loaded_entry(hass, *, experimental: bool):
+def _loaded_entry(hass, *, experimental: bool, combo: bool = False):
     """Yield an entry that experimental_enabled() will see as loaded.
 
     async_loaded_entries is patched rather than the entry being marked
@@ -1672,7 +1677,7 @@ def _loaded_entry(hass, *, experimental: bool):
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id="user@example.com",
-        options={CONF_ENABLE_EXPERIMENTAL: experimental},
+        options={CONF_ENABLE_EXPERIMENTAL: experimental, "enable_group_combo": combo},
     )
     entry.add_to_hass(hass)
     with patch.object(
@@ -1694,6 +1699,7 @@ async def test_experimental_gate_registers_nothing_unproven_by_default(hass):
 
         assert not hass.services.has_service(DOMAIN, SERVICE_EXECUTE_SCENE)
         assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO)
+        assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO_LEGACY)
         assert not hass.services.has_service(
             DOMAIN, SERVICE_PUSH_AUTOMATION_TO_HARDWARE
         )
@@ -1739,7 +1745,7 @@ async def test_experimental_gate_registers_when_opted_in(hass):
 @pytest.mark.no_experimental_optin
 async def test_experimental_gate_removes_services_when_turned_back_off(hass):
     """Toggling the option off must take effect without a reload - the
-    options flow calls async_setup_services again after saving."""
+    entry listener calls async_setup_services after saving."""
     from custom_components.cync_lan.const import CONF_ENABLE_EXPERIMENTAL
 
     with _loaded_entry(hass, experimental=True) as entry:
@@ -1883,7 +1889,7 @@ async def test_motion_sensor_write_proceeds_once_the_device_is_awake(hass):
 
 @pytest.fixture
 def combo_bridge(hass):
-    with _loaded_entry(hass, experimental=True) as entry:
+    with _loaded_entry(hass, experimental=False, combo=True) as entry:
         members = [1, 2, 3, 4, 5]
         proxy = SimpleNamespace(
             node=SimpleNamespace(id=2), ready_to_control=True, observe_only=False,
@@ -1901,9 +1907,9 @@ def combo_bridge(hass):
         bridge_device = _register_bridge_device(hass, entry)
         async_setup_services(hass)
 
-        async def invoke(**fields):
+        async def invoke(service=SERVICE_SET_GROUP_COMBO, **fields):
             data = {"device_id": bridge_device.id, "group_id": 32770, **fields}
-            await hass.services.async_call(DOMAIN, SERVICE_SET_GROUP_COMBO, data, blocking=True)
+            await hass.services.async_call(DOMAIN, service, data, blocking=True)
 
         yield entry, proxy.write, invoke
         async_unload_services(hass)
@@ -1949,14 +1955,60 @@ async def test_combo_rejects_unknown_group_and_nonlight(combo_bridge):
     write.assert_not_awaited()
 
 
-async def test_combo_requires_opted_in_target(hass, combo_bridge):
-    from custom_components.cync_lan.const import CONF_ENABLE_EXPERIMENTAL
-
+@pytest.mark.parametrize(("change", "error"), [
+    ("revoke", "Enable combined group control"),
+    ("reload", "bridge changed"),
+])
+async def test_combo_rechecks_target_after_waiting_for_lock(hass, combo_bridge, change, error):
     entry, write, invoke = combo_bridge
-    hass.config_entries.async_update_entry(entry, options={CONF_ENABLE_EXPERIMENTAL: False})
-    with pytest.raises(ServiceValidationError, match="experimental commands enabled"):
+
+    @contextlib.asynccontextmanager
+    async def wait_for_write():
+        if change == "revoke":
+            hass.config_entries.async_update_entry(entry, options={"enable_experimental": True})
+        else:
+            entry.runtime_data = SimpleNamespace()
+        yield
+
+    entry.runtime_data.bridge.light_write_lock = wait_for_write()
+    with pytest.raises(ServiceValidationError, match=error):
         await invoke(state=True)
     write.assert_not_awaited()
+
+
+@pytest.mark.no_experimental_optin
+async def test_combo_independent_opt_ins(hass, combo_bridge):
+    entry, write, invoke = combo_bridge
+    assert hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO)
+    assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO_LEGACY)
+    assert not hass.services.has_service(DOMAIN, SERVICE_QUERY_MESH_CREDENTIALS)
+    assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_POWER)
+
+    hass.config_entries.async_update_entry(entry, options={"enable_experimental": True})
+    async_setup_services(hass)
+    assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO)
+    await invoke(SERVICE_SET_GROUP_COMBO_LEGACY, state=True, brightness=30)
+    write.assert_awaited_once()
+
+    # A stale registration still has to check the target bridge's current options.
+    hass.config_entries.async_update_entry(entry, options={"enable_group_combo": True})
+    with pytest.raises(ServiceValidationError, match="experimental commands enabled"):
+        await invoke(SERVICE_SET_GROUP_COMBO_LEGACY, state=True)
+    write.assert_awaited_once()
+
+
+async def test_combo_uses_same_write_lock_as_individual_lights(combo_bridge):
+    entry, write, invoke = combo_bridge
+    lock = entry.runtime_data.bridge.light_write_lock
+
+    async def verify_locked(*args, **kwargs):
+        assert lock.locked()
+        return True
+
+    write.side_effect = verify_locked
+    await invoke(state=True, brightness=30)
+    write.assert_awaited_once()
+    assert not lock.locked()
 
 
 @pytest.mark.parametrize("fields", [

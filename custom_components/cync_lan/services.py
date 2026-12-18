@@ -1,14 +1,4 @@
-"""Custom services for Cync LAN. Every service ID is prefixed "experimental_"
-as the primary user-facing risk signal - visible in Developer Tools -> Actions
-and the automation/script action picker. Two different kinds of "experimental"
-here: most commands' outer envelope byte (cmd_) is PREDICTED (via the length
-formula in docs/mesh_opcodes.md's "TCP relay envelope research"), not
-confirmed against a real packet capture - experimental_set_group_power is
-different, its op_code/cmd_code are fully confirmed (it reuses set_power
-exactly) and what's unconfirmed is whether device firmware honors a
-group-range target address at all (see docs/mesh_opcodes.md's "Groups
-control" section).
-"""
+"""Cync LAN actions with independent group and experimental opt-ins."""
 
 from __future__ import annotations
 
@@ -29,7 +19,9 @@ from .bridge import LED_COLOR_TO_INT, LED_MODE_TO_INT
 from .util import sleeping_battery_device
 from .const import (
     CONF_ENABLE_EXPERIMENTAL,
+    CONF_ENABLE_GROUP_COMBO,
     DEFAULT_ENABLE_EXPERIMENTAL,
+    DEFAULT_ENABLE_GROUP_COMBO,
     DOMAIN,
     FADE_OPTIONS,
     MOTION_SENSOR_SENSITIVITY,
@@ -53,7 +45,8 @@ SERVICE_SET_INDICATOR_LED = "set_indicator_led"
 SERVICE_SET_INDICATOR_LED_LEGACY = "experimental_set_indicator_led"
 SERVICE_SET_MOTION_SENSOR_SETTINGS = "experimental_set_motion_sensor_settings"
 SERVICE_EXECUTE_SCENE = "experimental_execute_scene"
-SERVICE_SET_GROUP_COMBO = "experimental_set_group_combo"
+SERVICE_SET_GROUP_COMBO = "set_group_combo"
+SERVICE_SET_GROUP_COMBO_LEGACY = "experimental_set_group_combo"
 SERVICE_SET_GROUP_POWER = "experimental_set_group_power"
 SERVICE_SET_MOTION_SENSOR_SCHEDULE = "experimental_set_motion_sensor_schedule"
 SERVICE_DELETE_SCENE = "experimental_delete_scene"
@@ -241,52 +234,62 @@ async def _handle_set_group_combo(hass: HomeAssistant, call: ServiceCall) -> Non
 
     data = call.data
     entry = _resolve_bridge_entry(hass, data[ATTR_DEVICE_ID])
-    if entry not in hass.config_entries.async_loaded_entries(DOMAIN) or not entry.options.get(
-        CONF_ENABLE_EXPERIMENTAL, DEFAULT_ENABLE_EXPERIMENTAL
-    ):
-        raise ServiceValidationError("Select a loaded bridge with experimental commands enabled")
+    if entry not in hass.config_entries.async_loaded_entries(DOMAIN):
+        raise ServiceValidationError("Select a loaded Cync LAN bridge")
     runtime = entry.runtime_data
-    group_id = data[ATTR_GROUP_ID]
-    group = (runtime.groups or {}).get(group_id)
-    members = group.get("device_ids") if group else None
-    server = runtime.ncync_server
-    if (
-        not isinstance(members, list)
-        or not members
-        or any(type(i) is not int or i not in server.node_devices for i in members)
-        or len(set(members)) != len(members)
-        or any(not server.node_devices[i].is_light for i in members)
-    ):
-        raise ServiceValidationError("Select an exported group containing only known lights")
+    async with runtime.bridge.light_write_lock:
+        # An entry may reload or lose its opt-in while this call is queued.
+        if (
+            entry not in hass.config_entries.async_loaded_entries(DOMAIN)
+            or entry.runtime_data is not runtime
+        ):
+            raise ServiceValidationError("The selected Cync LAN bridge changed")
+        if call.service == SERVICE_SET_GROUP_COMBO:
+            if not entry.options.get(CONF_ENABLE_GROUP_COMBO, DEFAULT_ENABLE_GROUP_COMBO):
+                raise ServiceValidationError("Enable combined group control on this bridge")
+        elif not entry.options.get(CONF_ENABLE_EXPERIMENTAL, DEFAULT_ENABLE_EXPERIMENTAL):
+            raise ServiceValidationError("Select a bridge with experimental commands enabled")
+        group_id = data[ATTR_GROUP_ID]
+        group = (runtime.groups or {}).get(group_id)
+        members = group.get("device_ids") if group else None
+        server = runtime.ncync_server
+        if (
+            not isinstance(members, list)
+            or not members
+            or any(type(i) is not int or i not in server.node_devices for i in members)
+            or len(set(members)) != len(members)
+            or any(not server.node_devices[i].is_light for i in members)
+        ):
+            raise ServiceValidationError("Select an exported group containing only known lights")
 
-    state = data[ATTR_STATE]
-    cct = data.get(ATTR_CCT)
-    rgb = data.get(ATTR_RGB)
-    brightness = data.get(ATTR_BRIGHTNESS)
-    if not state and (brightness is not None or cct is not None or rgb is not None):
-        raise ServiceValidationError("Omit brightness and color when turning a group off")
-    if brightness is None:
-        # F0 always carries brightness. As in the cloud wrapper, average
-        # lit members for on and include unlit members for off.
-        levels = [
-            report.brightness
-            for i in members
-            if runtime.bridge.is_online(i)
-            and (report := runtime.bridge.get_state(i)) is not None
-            and (not state or report.power)
-            and type(report.brightness) is int
-            and 0 <= report.brightness <= 100
-        ]
-        if not levels and not state:
-            raise HomeAssistantError("No reported brightness is available for grouped off")
-        brightness = round(sum(levels) / len(levels)) if levels else 100
-        if state and not brightness:
-            brightness = 100
+        state = data[ATTR_STATE]
+        cct = data.get(ATTR_CCT)
+        rgb = data.get(ATTR_RGB)
+        brightness = data.get(ATTR_BRIGHTNESS)
+        if not state and (brightness is not None or cct is not None or rgb is not None):
+            raise ServiceValidationError("Omit brightness and color when turning a group off")
+        if brightness is None:
+            # F0 always carries brightness. As in the cloud wrapper, average
+            # lit members for on and include unlit members for off.
+            levels = [
+                report.brightness
+                for i in members
+                if runtime.bridge.is_online(i)
+                and (report := runtime.bridge.get_state(i)) is not None
+                and (not state or report.power)
+                and type(report.brightness) is int
+                and 0 <= report.brightness <= 100
+            ]
+            if not levels and not state:
+                raise HomeAssistantError("No reported brightness is available for grouped off")
+            brightness = round(sum(levels) / len(levels)) if levels else 100
+            if state and not brightness:
+                brightness = 100
 
-    await send_group_combo(
-        server, group_id, set(members), state, brightness, cct,
-        (rgb[0], rgb[1], rgb[2]) if rgb is not None else None,
-    )
+        await send_group_combo(
+            server, group_id, set(members), state, brightness, cct,
+            (rgb[0], rgb[1], rgb[2]) if rgb is not None else None,
+        )
 
 
 async def _handle_set_group_power(hass: HomeAssistant, call: ServiceCall) -> None:
@@ -912,6 +915,10 @@ _SERVICE_SCHEMAS = {
     ),
 }
 
+# The old and new service names accept identical payloads, but each requires
+# its own opt-in. The existing indicator LED alias is unconditional.
+_SERVICE_SCHEMAS[SERVICE_SET_GROUP_COMBO_LEGACY] = _SERVICE_SCHEMAS[SERVICE_SET_GROUP_COMBO]
+
 # Handlers either act (returning None) or return response data - see
 # _RESPONSE_SERVICES.
 _HANDLERS: dict[
@@ -921,6 +928,7 @@ _HANDLERS: dict[
     SERVICE_SET_MOTION_SENSOR_SETTINGS: _handle_set_motion_sensor_settings,
     SERVICE_EXECUTE_SCENE: _handle_execute_scene,
     SERVICE_SET_GROUP_COMBO: _handle_set_group_combo,
+    SERVICE_SET_GROUP_COMBO_LEGACY: _handle_set_group_combo,
     SERVICE_SET_GROUP_POWER: _handle_set_group_power,
     SERVICE_IDENTIFY_RAW_DEVICE: _handle_identify_raw_device,
     SERVICE_SET_MOTION_SENSOR_SCHEDULE: _handle_set_motion_sensor_schedule,
@@ -953,44 +961,43 @@ _CONFIRMED_SERVICES = frozenset({SERVICE_SET_INDICATOR_LED})
 _LEGACY_ALIASES = {SERVICE_SET_INDICATOR_LED_LEGACY: SERVICE_SET_INDICATOR_LED}
 
 
+def _service_entries(hass: HomeAssistant, setting_up: ConfigEntry | None) -> list[ConfigEntry]:
+    """HA marks the entry loaded only after async_setup_entry returns."""
+    entries = list(hass.config_entries.async_loaded_entries(DOMAIN))
+    if setting_up is not None:
+        entries.append(setting_up)
+    return entries
+
+
 def experimental_enabled(
     hass: HomeAssistant, *, setting_up: ConfigEntry | None = None
 ) -> bool:
-    """Include the entry finishing setup alongside previously loaded entries."""
-    entries = hass.config_entries.async_loaded_entries(DOMAIN)
-    if setting_up is not None:
-        # HA marks it LOADED only after async_setup_entry returns. Include
-        # exactly this entry, leaving disabled or failed entries out.
-        entries = [*entries, setting_up]
     return any(
         entry.options.get(CONF_ENABLE_EXPERIMENTAL, DEFAULT_ENABLE_EXPERIMENTAL)
-        for entry in entries
+        for entry in _service_entries(hass, setting_up)
     )
+
+
+async def async_update_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Reconcile actions after Home Assistant commits options."""
+    if entry in hass.config_entries.async_loaded_entries(DOMAIN):
+        async_setup_services(hass)
 
 
 def async_setup_services(
     hass: HomeAssistant, *, setting_up: ConfigEntry | None = None
 ) -> None:
-    """Register the experimental services, but only if the user opted in.
-
-    Every one of these sends a mesh command whose cmd_code is PREDICTED
-    from the length formula in docs/mesh_opcodes.md rather than confirmed
-    against a packet capture, and most have never been exercised against
-    real hardware. Registering them unconditionally put 15 entries in
-    Developer Tools -> Actions that look as ordinary as any other, so the
-    "experimental_" prefix was the only thing standing between a user and
-    an unproven mesh write. The prefix stays; the opt-in gate means the
-    services do not exist at all until it is switched on.
-
-    Idempotent in both directions - safe to call whenever the option might
-    have changed (entry setup, and the options flow), and it removes the
-    services again if the user turns the option back off.
-    """
-    allowed = (
-        set(_SERVICE_SCHEMAS)
-        if experimental_enabled(hass, setting_up=setting_up)
-        else set(_CONFIRMED_SERVICES)
-    )
+    """Register opted-in actions and remove actions no longer enabled."""
+    allowed = set(_CONFIRMED_SERVICES)
+    if experimental_enabled(hass, setting_up=setting_up):
+        allowed.update(name for name in _SERVICE_SCHEMAS if name.startswith("experimental_"))
+    if any(
+        entry.options.get(CONF_ENABLE_GROUP_COMBO, DEFAULT_ENABLE_GROUP_COMBO)
+        for entry in _service_entries(hass, setting_up)
+    ):
+        allowed.add(SERVICE_SET_GROUP_COMBO)
+    # Keep existing aliases registered during options updates too.
+    allowed.update(alias for alias, current in _LEGACY_ALIASES.items() if current in allowed)
     _async_remove_services(hass, keep=allowed)
 
     for service, schema in _SERVICE_SCHEMAS.items():
@@ -1021,9 +1028,7 @@ def async_setup_services(
             ),
         )
 
-    # Keep the old `experimental_` name working. It was the only name for a
-    # while, so it is in people's automations; renaming without this would
-    # break them silently at the worst moment, when a light did not come on.
+    # Preserve automations using the original indicator LED name.
     for legacy, current in _LEGACY_ALIASES.items():
         if current not in allowed or hass.services.has_service(DOMAIN, legacy):
             continue
@@ -1070,7 +1075,7 @@ def _async_remove_services(hass: HomeAssistant, keep: set[str] | None = None) ->
 
 
 def async_unload_services(hass: HomeAssistant) -> None:
-    """Remove all 15 services, but only once no Cync LAN config entry
+    """Remove services, but only once no Cync LAN config entry
     remains loaded - checked as "<=1" rather than "==0" because this runs
     from async_unload_entry *before* HA has finished marking the entry
     currently being unloaded as unloaded, so that entry itself would

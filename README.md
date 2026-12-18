@@ -12,6 +12,12 @@
   </picture>
 </p>
 
+This public fork of [Proxy-alt/Cync LAN](https://github.com/Proxy-alt/cync-lan)
+adds [combined group control](GROUP_COMBO.md). Five undercabinet lights
+switched together in both directions in a hardware test. The action is
+opt-in and leaves existing light entities alone.
+
+
 >[!IMPORTANT]
 > [DNS redirection REQUIRED](https://github.com/Proxy-alt/cync-lan/wiki/DNS) - this integration controls your
 > devices by impersonating the cloud server they phone home to. Without
@@ -38,7 +44,7 @@ your router. From then on every command and state update stays on your LAN.
 >[!WARNING]
 > **DO NOT** contact GE / Savant for troubleshooting while using this
 > project. Open an issue
-> [here](https://github.com/Proxy-alt/cync-lan/issues) - this is a fork, so
+> [here](https://github.com/jflamb/cync-lan/issues) - this is a fork, so
 > please don't send its bugs upstream to @baudneo.
 
 >[!WARNING]
@@ -79,7 +85,8 @@ accessories are the exception, both exposed as `occupancy` binary sensors.
 
 ## Installation
 
-Install through HACS as a custom repository, or copy the component in by
+Add `https://github.com/jflamb/cync-lan` to HACS as an **Integration** custom
+repository, or copy the component in by
 hand. Full instructions are in the
 [integration's own README](./custom_components/cync_lan/README.md#installing-the-integration).
 
@@ -152,21 +159,13 @@ the details, including the rule that decides releases from prereleases: a
 plain `X.Y.Z` version cuts a full release, `X.Y.ZbN` cuts a prerelease,
 and anything else fails the build.
 
-`docs/` is mirrored byte-for-byte across all three repositories (canonical
-copy in [`cync-lan-lib`](https://github.com/Proxy-alt/cync-lan-lib)), so any
-`docs/` link resolves in any of them. CI enforces it.
+The protocol notes in `docs/` are a snapshot from upstream.
 
 ## About this fork
 
-This repository is a fork of
-[baudneo/cync-lan](https://github.com/baudneo/cync-lan), which did the
-substantial async rewrite this continues from and remains actively
-maintained. This fork diverged to pursue a different focus - a native
-Home Assistant integration - rather than any claim that upstream is
-unmaintained or defective; earlier wording here implied otherwise and was
-wrong to publish without checking it upstream first.
-
-What's specific to this fork:
+We started with [Proxy-alt v2.15.1](https://github.com/Proxy-alt/cync-lan/tree/983fec4eeeca42fab15cf0cf8b07c8355bb744f2).
+That project builds on [baudneo/cync-lan](https://github.com/baudneo/cync-lan).
+The following features come from upstream.
 
 - **A native Home Assistant integration**: a real `custom_component` with
   its own config flow, entities and services, rather than an add-on or MQTT
@@ -202,7 +201,7 @@ They are there rather than here so you can fix them yourself - router UIs change
 and nobody owns every model.
 
 Protocol research stays in the repository, because it is cited from source
-comments, mirrored across all three branches by CI, and its claims carry
+comments and its claims carry
 confidence markers worth reviewing in a pull request:
 
 - [`docs/known_devices.md`](docs/known_devices.md) - device types and

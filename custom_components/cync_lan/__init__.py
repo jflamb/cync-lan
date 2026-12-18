@@ -54,7 +54,7 @@ from .const import (
     DOMAIN,
     MANUFACTURER,
 )
-from .services import async_setup_services, async_unload_services
+from .services import async_setup_services, async_unload_services, async_update_services
 from .util import configure_environment, refresh_cloud_export
 
 if TYPE_CHECKING:
@@ -345,6 +345,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(async_update_services))
     async_setup_services(hass, setting_up=entry)
     return True
 
@@ -452,6 +453,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         runtime_data.unsub_refresh()
     if runtime_data.unsub_no_devices_check is not None:
         runtime_data.unsub_no_devices_check()
+    runtime_data.bridge.cancel_app_active_timers()
     ir.async_delete_issue(hass, DOMAIN, _no_devices_issue_id(entry.entry_id))
     await runtime_data.ncync_server.stop()
     runtime_data.server_task.cancel()

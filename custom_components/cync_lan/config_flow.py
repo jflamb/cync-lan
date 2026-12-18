@@ -37,6 +37,7 @@ from .const import (
     CONF_CAPTURE_UNKNOWN_PACKETS,
     CONF_HUB_ENVELOPE_BARE,
     CONF_ENABLE_EXPERIMENTAL,
+    CONF_ENABLE_GROUP_COMBO,
     CONF_ENABLE_LIGHT_GROUPS,
     CONF_EXPORT_REFRESH_INTERVAL,
     CONF_HIDE_GROUP_MEMBERS,
@@ -47,6 +48,7 @@ from .const import (
     DEFAULT_CAPTURE_UNKNOWN_PACKETS,
     DEFAULT_HUB_ENVELOPE_BARE,
     DEFAULT_ENABLE_EXPERIMENTAL,
+    DEFAULT_ENABLE_GROUP_COMBO,
     DEFAULT_ENABLE_LIGHT_GROUPS,
     DEFAULT_EXPORT_REFRESH_INTERVAL_HOURS,
     DEFAULT_HIDE_GROUP_MEMBERS,
@@ -60,7 +62,7 @@ from .const import (
     SCHEDULE_MODE_OPTIONS,
     SCHEDULE_SLOT_OPTIONS,
 )
-from .services import async_setup_services, push_automation_to_hardware
+from .services import push_automation_to_hardware
 from .util import (
     configure_environment,
     get_cloud_api,
@@ -521,11 +523,8 @@ class CyncLanOptionsFlow(config_entries.OptionsFlow):
                     "library does not support it and will keep every session "
                     "local. Upgrade cync-lan to 0.9.0 or newer"
                 )
-            # Register or remove the experimental_* services to match the
-            # toggle immediately. async_create_entry has already written
-            # the new options by this point, so experimental_enabled()
-            # reads the just-saved value rather than the stale one.
-            async_setup_services(self.hass)
+            # Home Assistant saves options after this step returns. The entry
+            # listener updates actions with the saved values without a reload.
             if experimental_changed:
                 # The button platform only builds its entities when the
                 # option is on, and entities - unlike services - cannot be
@@ -606,6 +605,12 @@ class CyncLanOptionsFlow(config_entries.OptionsFlow):
                         CONF_CLOUD_PASSTHROUGH,
                         default=current.get(
                             CONF_CLOUD_PASSTHROUGH, DEFAULT_CLOUD_PASSTHROUGH
+                        ),
+                    ): bool,
+                    vol.Required(
+                        CONF_ENABLE_GROUP_COMBO,
+                        default=current.get(
+                            CONF_ENABLE_GROUP_COMBO, DEFAULT_ENABLE_GROUP_COMBO
                         ),
                     ): bool,
                     vol.Required(

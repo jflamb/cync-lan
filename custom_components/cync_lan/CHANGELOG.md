@@ -9,6 +9,18 @@ Docker/MQTT add-on's own version scheme - all three are versioned and
 released separately, even though this integration depends on `cync-lan` to
 do the actual protocol work.
 
+### 2.16.0
+
+- Enable combined group control independently in General settings. The new
+  `cync_lan.set_group_combo` action sends one local command for an exported
+  group of lights. The old action remains available with experimental commands.
+- Refresh actions after saving options. Serialize individual light writes and
+  combined commands per bridge without blocking delegated group updates.
+- Cancel pending app timers on unload and move diagnostic file access off
+  the event loop. Include both license files in the component.
+- Back up before updating. Follow the [group guide](https://github.com/jflamb/cync-lan/blob/main/GROUP_COMBO.md)
+  to migrate calls before disabling experimental commands.
+
 ### 2.15.1
 
 **Requires cync-lan 0.16.2.** The library fixes in it are the main reason to

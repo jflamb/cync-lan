@@ -47,10 +47,8 @@ if TYPE_CHECKING:
     from cync_lan.devices import CyncDevice
 
 
-# parallel-updates (silver): each light entity issues its own independent
-# command to the device over the shared TCP connection - the underlying
-# protocol handles command serialization per bridge itself, so entities
-# don't need to be limited to N-at-a-time from HA's side.
+# The bridge serializes physical writes. A platform semaphore could deadlock
+# a LightGroup waiting for member calls on this same platform.
 PARALLEL_UPDATES = 0
 
 
@@ -303,6 +301,10 @@ class CyncLanLight(CyncLanEntity, LightEntity):
         return None
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        async with self._bridge.light_write_lock:
+            await self._turn_on(**kwargs)
+
+    async def _turn_on(self, **kwargs: Any) -> None:
         if ATTR_RGB_COLOR in kwargs:
             r, g, b = kwargs[ATTR_RGB_COLOR]
             await self._node.set_rgb(r, g, b)
@@ -345,7 +347,8 @@ class CyncLanLight(CyncLanEntity, LightEntity):
             await self._node.set_power(1)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._node.set_power(0)
+        async with self._bridge.light_write_lock:
+            await self._node.set_power(0)
 
 
 class CyncLanLightGroup(LightGroup):
@@ -531,6 +534,10 @@ class CyncLanIndicatorLedLight(CyncLanIndicatorLedEntity, LightEntity):
         return _LED_REFERENCE_RGB.get(self._led.color, (255, 255, 255))
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        async with self._bridge.light_write_lock:
+            await self._turn_on(**kwargs)
+
+    async def _turn_on(self, **kwargs: Any) -> None:
         fields: dict[str, Any] = {}
         if (rgb := kwargs.get(ATTR_RGB_COLOR)) is not None:
             fields["color"] = nearest_led_color(tuple(rgb))
@@ -544,4 +551,5 @@ class CyncLanIndicatorLedLight(CyncLanIndicatorLedEntity, LightEntity):
         await self._bridge.set_indicator_led_field(self._node, **fields)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._bridge.set_indicator_led_field(self._node, mode="always_off")
+        async with self._bridge.light_write_lock:
+            await self._bridge.set_indicator_led_field(self._node, mode="always_off")

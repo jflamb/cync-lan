@@ -930,6 +930,45 @@ async def test_motion_sensor_wizard_device_removed_mid_flow_at_settings_step(has
     node.set_motion_sensor_settings.assert_not_awaited()
 
 
+@pytest.mark.parametrize("experimental", [False, True])
+async def test_combined_group_control_uses_saved_options(hass, experimental):
+    """Only switching off the legacy experimental platform needs a reload."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.cync_lan.services import async_setup_services, async_update_services
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        options={"enable_experimental": experimental, "enable_light_groups": False},
+    )
+    entry.add_to_hass(hass)
+    detach = entry.add_update_listener(async_update_services)
+    with (
+        patch.object(hass.config_entries, "async_loaded_entries", return_value=[entry]),
+        patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload,
+    ):
+        async_setup_services(hass)
+        assert hass.services.has_service(DOMAIN, "experimental_set_group_combo") is experimental
+        for enabled in (True, False):
+            form = await _start_general_settings(hass, entry.entry_id)
+            assert form["data_schema"]({})["enable_group_combo"] is not enabled
+            result = await hass.config_entries.options.async_configure(
+                form["flow_id"],
+                {"enable_group_combo": enabled, "enable_experimental": False},
+            )
+            assert result["type"] is FlowResultType.CREATE_ENTRY
+            await hass.async_block_till_done()
+            assert entry.options["enable_group_combo"] is enabled
+            assert hass.services.has_service(DOMAIN, "set_group_combo") is enabled
+            assert not hass.services.has_service(DOMAIN, "experimental_set_group_combo")
+            assert not hass.services.has_service(DOMAIN, "experimental_query_mesh_credentials")
+        if experimental:
+            reload.assert_awaited_once_with(entry.entry_id)
+        else:
+            reload.assert_not_awaited()
+    detach()
+
+
 async def test_hub_envelope_toggle_hidden_until_experimental_is_on(
     hass, mock_cloud_api, mock_parse_config
 ):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -1035,3 +1036,43 @@ async def test_the_two_presentations_are_exclusive(hass):
         hass, _entry(False), lambda e, *a: off_sel.extend(e)
     )
     assert any("IndicatorLed" in n for n in names(off_sel))
+
+
+async def test_light_writes_share_bridge_lock_without_locking_group_fanout(hass):
+    from custom_components.cync_lan.light import PARALLEL_UPDATES
+
+    assert PARALLEL_UPDATES == 0
+    bridge = CyncLanBridge(hass, "entry1")
+    first, second = _fake_node(id=1), _fake_node(id=2)
+    a = CyncLanLight(bridge, "entry1", first)
+    b = CyncLanLight(bridge, "entry1", second)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_color(*args):
+        entered.set()
+        await release.wait()
+
+    first.set_temperature.side_effect = slow_color
+    async with asyncio.timeout(3):
+        start = asyncio.create_task(a.async_turn_on(color_temp_kelvin=3000, brightness=80))
+        await entered.wait()
+        stop = asyncio.create_task(b.async_turn_off())
+        await asyncio.sleep(0)
+        second.set_power.assert_not_awaited()
+        release.set()
+        await asyncio.gather(start, stop)
+    first.set_brightness.assert_awaited_once()
+    second.set_power.assert_awaited_once_with(0)
+
+    group = CyncLanLightGroup("group", "Lights", ["light.a", "light.b"], 32771, False)
+    group.hass = MagicMock()
+
+    async def delegate(*args, **kwargs):
+        await asyncio.gather(a.async_turn_on(), b.async_turn_on())
+
+    group.hass.services.async_call = delegate
+    async with asyncio.timeout(3):
+        await group.async_turn_on()
+    first.set_power.assert_awaited_once_with(1)
+    second.set_power.assert_awaited_with(1)
