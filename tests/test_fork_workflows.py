@@ -21,6 +21,12 @@ def test_release_has_no_push_trigger_and_defaults_to_dry_run():
     inputs = release["on"]["workflow_dispatch"]["inputs"]
     assert inputs["publish"]["default"] == "false"
     job = release["jobs"]["publish"]
+    assert job["environment"] == "hacs-release"
+    assert job["permissions"] == {"contents": "write", "actions": "read"}
+    publish = job["steps"][0]["run"]
+    assert publish.index("/approvals") < publish.index("gh release create")
+    assert '.state == "approved"' in publish and '.user.login == $owner' in publish
+    assert 'test "$current" = "$GITHUB_SHA"' in publish
     assert "inputs.publish" in job["if"]
     assert "github.ref == 'refs/heads/main'" in job["if"]
     assert set(job["needs"]) == {"prepare", "tests", "hacs", "hassfest"}
@@ -105,3 +111,19 @@ def test_release_hacs_validates_candidate_instead_of_previous_release():
     assert action["env"]["REPOSITORY_REF"] == (
         "${{ github.event.pull_request.head.sha || github.sha }}"
     )
+
+
+def test_protocol_pin_matches_install_and_tests():
+    pin = "cync-lan==0.16.2"
+    check_release.check_library([pin, "other==8"], f"other==9\n{pin}\n")
+    for installed, tested in (
+        (["cync-lan>=0.16.2"], pin),
+        (["cync-lan==0.16.1"], pin),
+        ([pin], "cync-lan>=0.16.2"),
+        ([pin], ""),
+        ([], pin),
+        ([pin], f"{pin}\n{pin}"),
+        ([pin, pin], pin),
+    ):
+        with pytest.raises(ValueError, match="same exact"):
+            check_release.check_library(installed, tested)

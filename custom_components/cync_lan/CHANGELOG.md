@@ -9,6 +9,14 @@ Docker/MQTT add-on's own version scheme - all three are versioned and
 released separately, even though this integration depends on `cync-lan` to
 do the actual protocol work.
 
+### 2.16.2
+
+- Pin the Cync LAN protocol library to the tested version, 0.16.2. CI rejects
+  a release when the installation and test versions differ. The weekly
+  upstream check continues to flag new library releases for review.
+- Validate a release once and require owner approval before publishing the
+  reviewed commit. Existing entities and combined group settings stay the same.
+
 ### 2.16.1
 
 - Link lights and other devices to the registered bridge without a second

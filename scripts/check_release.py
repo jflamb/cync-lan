@@ -31,6 +31,18 @@ def check_target(ref: str, expected_sha: str, head: str, requested: str, version
         raise ValueError("The requested SHA or version differs from the checkout")
 
 
+def check_library(requirements: list[str], test_requirements: str) -> None:
+    """Require one exact, matching protocol pin in both environments."""
+    def pins(lines: list[str]) -> list[str]:
+        return [line.strip() for line in lines
+                if re.match(r"^cync[-_.]lan(?![-_.a-z0-9])", line.strip(), re.IGNORECASE)]
+
+    tested = pins(test_requirements.splitlines())
+    if (len(tested) != 1 or not re.fullmatch(rf"cync-lan=={VERSION}", tested[0])
+            or pins(requirements) != tested):
+        raise ValueError("Pin the same exact cync-lan version in manifest.json and requirements_test.txt")
+
+
 def main() -> None:
     component = Path("custom_components/cync_lan")
     manifest = json.loads((component / "manifest.json").read_text())
@@ -40,6 +52,7 @@ def main() -> None:
     docs = subprocess.check_output(["git", "rev-parse", "HEAD:docs"], text=True).strip()
     if docs != DOCS_TREE:
         raise ValueError("Review docs/ mirror changes and update DOCS_TREE")
+    check_library(manifest["requirements"], Path("requirements_test.txt").read_text())
     version = manifest["version"]
     notes = release_notes(version, (component / "CHANGELOG.md").read_text())
     print(f"Verified cync_lan {version}")
