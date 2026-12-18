@@ -1,7 +1,10 @@
 """Protect the fork's revision checks, manual release and upstream watch."""
 
+import base64
 import io
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -127,3 +130,75 @@ def test_protocol_pin_matches_install_and_tests():
     ):
         with pytest.raises(ValueError, match="same exact"):
             check_release.check_library(installed, tested)
+
+
+# Execute the actual workflow script without credentials or a real GitHub CLI.
+# Record every publish attempt, including any made before a later check fails.
+_FAKE_GH = r"""
+gh() {
+  case "$1 $2" in
+    "api repos/owner/test/actions/runs/42/approvals") echo "$REVIEWS" ;;
+    "api repos/owner/test/git/matching-refs/tags/v1.2.3") echo "$TAGS" ;;
+    "api repos/owner/test/git/ref/heads/main") echo "$TIP" ;;
+    "api repos/owner/test/git/ref/tags/v1.2.3") echo "$TAG_SHA" ;;
+    "release create") printf '%s\n' "$*" >> attempts ;;
+    "release view") echo https://example.invalid/release ;;
+    *) echo "Unexpected gh call: $*" >&2; return 99 ;;
+  esac
+}
+"""
+
+
+@pytest.mark.parametrize("case, error", [
+    ("approved", ""),
+    ("missing", "Missing owner approval"),
+    ("rejected", "Missing owner approval"),
+    ("other reviewer", "Missing owner approval"),
+    ("other environment", "Missing owner approval"),
+    ("moved", "main moved"),
+    ("existing", "Tag v1.2.3 already exists"),
+    ("wrong published revision", "readback"),
+])
+def test_publish_guards(tmp_path, case, error):
+    script = workflow("prerelease_ha_integration")["jobs"]["publish"]["steps"][0]["run"]
+    for tool in ("jq", "grep", "base64"):
+        path = shutil.which(tool)
+        assert path, f"{tool} is required to exercise the release workflow"
+        (tmp_path / tool).symlink_to(path)
+    sha = "a" * 40
+    reviews = [] if case == "missing" else [{
+        "state": "rejected" if case == "rejected" else "approved",
+        "user": {"login": "other" if case == "other reviewer" else "owner"},
+        "environments": [{"name": "other" if case == "other environment" else "hacs-release"}],
+    }]
+    result = subprocess.run(
+        ["/bin/bash", "-c", _FAKE_GH + script],
+        cwd=tmp_path, capture_output=True, text=True, timeout=10,
+        env={
+            "PATH": str(tmp_path), "RUNNER_TEMP": str(tmp_path), "GITHUB_STEP_SUMMARY": "summary",
+            "GITHUB_SHA": sha, "GH_REPO": "owner/test", "GITHUB_RUN_ID": "42",
+            "GITHUB_REPOSITORY_OWNER": "owner", "VERSION": "1.2.3",
+            "NOTES": base64.b64encode(b"Test changes.\n").decode(),
+            "REVIEWS": json.dumps(reviews),
+            "TAGS": "refs/tags/v1.2.3" if case == "existing" else "refs/tags/v1.2.30",
+            "TIP": "b" * 40 if case == "moved" else sha,
+            "TAG_SHA": "b" * 40 if case == "wrong published revision" else sha,
+        },
+    )
+    assert "Unexpected gh call" not in result.stderr
+    assert result.returncode == (1 if error else 0), (result.stdout, result.stderr)
+    attempts = tmp_path / "attempts"
+    if case in ("approved", "wrong published revision"):
+        assert attempts.read_text().splitlines() == [
+            f"release create v1.2.3 --target {sha} --title Cync LAN v1.2.3 "
+            f"--notes-file {tmp_path}/release.md"
+        ]
+        assert (tmp_path / "release.md").read_bytes() == b"Test changes.\n"
+    else:
+        assert error in result.stdout
+        assert not attempts.exists()
+    summary = tmp_path / "summary"
+    if error:
+        assert not summary.exists()
+    else:
+        assert summary.read_text().strip() == "https://example.invalid/release"
