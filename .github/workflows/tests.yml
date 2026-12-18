@@ -66,13 +66,7 @@ jobs:
       - name: Run tests
         run: pytest tests -q
 
-      # Non-blocking: the remaining strict-mode gaps are all untyped
-      # functions inside the installed cync-lan dependency, not this
-      # integration's own code - see mypy.ini. Reported so a NEW error
-      # introduced here is visible, without failing the build on the
-      # known dependency-side ones.
       - name: Type check
-        continue-on-error: true
         run: mypy -p custom_components.cync_lan
 
   docs-in-sync:
