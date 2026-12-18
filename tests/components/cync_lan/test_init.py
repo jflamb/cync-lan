@@ -86,6 +86,11 @@ async def test_setup_entry_success(hass, tmp_path):
     assert entry.runtime_data.ncync_server is server
     server.start.assert_awaited_once()
 
+    from homeassistant.helpers import device_registry as dr
+
+    registered = dr.async_get(hass).async_get(entry.runtime_data.bridge.bridge_device_id)
+    assert registered.identifiers == {(DOMAIN, entry.entry_id)}
+
 
 @pytest.mark.parametrize("opted_in", [True, False])
 @pytest.mark.parametrize("combo", [True, False])
@@ -641,3 +646,30 @@ async def test_setup_entry_group_parse_failure_does_not_block_setup(hass, tmp_pa
 
     assert result is True
     assert entry.runtime_data.groups == {}
+
+
+def test_scoped_cleanup_never_falls_back_on_a_miss():
+    from custom_components.cync_lan import _remove_stale_devices
+
+    registry = MagicMock()
+    registry.async_get_device_by_identifier.return_value = None
+    entry = _make_entry()
+    with patch("custom_components.cync_lan.dr.async_get", return_value=registry):
+        _remove_stale_devices(None, entry, {8})
+    registry.async_get_device_by_identifier.assert_called_once_with(
+        (DOMAIN, f"{entry.entry_id}_8"), entry.entry_id
+    )
+    registry.async_get_device.assert_not_called()
+    registry.async_remove_device.assert_not_called()
+
+
+def test_legacy_cleanup_preserves_shared_and_foreign_devices():
+    from custom_components.cync_lan import _remove_stale_devices
+
+    registry = MagicMock(spec=["async_get_device", "async_remove_device"])
+    entry = _make_entry()
+    with patch("custom_components.cync_lan.dr.async_get", return_value=registry):
+        for owners in ({"other"}, {entry.entry_id, "other"}):
+            registry.async_get_device.return_value.config_entries = owners
+            _remove_stale_devices(None, entry, {8})
+    registry.async_remove_device.assert_not_called()

@@ -7,18 +7,22 @@ This fork publishes GitHub releases for HACS. HACS reads
 ## Prepare the release
 
 1. Update the version in `custom_components/cync_lan/manifest.json`. Put a
-   matching heading such as `### 2.16.0` first in the component's
+   matching heading such as `### 2.16.1` first in the component's
    `CHANGELOG.md`. Describe user-visible changes and any migration steps.
-2. Open a PR against `main`. Check pytest, strict mypy, release metadata
-   and CodeQL. Component changes also run HACS and Hassfest. Resolve review
-   findings and wait for all listed checks before merging.
+2. Open a PR against `main`. Check the full Home Assistant 2026.7.3 suite,
+   the 2026.12.2 registry check, strict mypy, release metadata and CodeQL.
+   The registry check uses an isolated environment because the pytest plugin
+   pins the older Core version. It verifies that devices retain the right
+   bridge and that cleanup leaves devices from other entries alone.
+   Component changes also run HACS and Hassfest. Resolve review findings and
+   wait for all listed checks before merging.
 3. Copy the full reviewed merge SHA from GitHub. Confirm it still matches
    `main`. Start a dry run with the manifest version, without a leading `v`.
 
 ```sh
 repo=jflamb/cync-lan
 sha="replace-with-full-merge-sha"
-version=2.16.0
+version=2.16.1
 gh workflow run prerelease_ha_integration.yml --repo "$repo" --ref main \
   -f expected_sha="$sha" -f version="$version" -f publish=false
 gh run list --repo "$repo" --workflow prerelease_ha_integration.yml --commit "$sha"

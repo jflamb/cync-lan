@@ -135,6 +135,7 @@ class CyncLanBridge:
     ) -> None:
         self.hass = hass
         self.entry_id = entry_id
+        self.bridge_device_id: str | None = None
         # topic is only read by devices.py to build a lookup key for
         # get_startup_topic_state_sync (MITM-mode restore-on-reconnect) - the
         # MQTT-retained-message concept it's built for doesn't apply here, so
