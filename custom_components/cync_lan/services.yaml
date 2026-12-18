@@ -85,6 +85,38 @@ experimental_execute_scene:
         number:
           min: 0
           max: 255
+experimental_set_group_combo:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: cync_lan
+    group_id:
+      required: true
+      selector:
+        number:
+          min: 32768
+          max: 65534
+          mode: box
+    state:
+      required: true
+      selector:
+        boolean: null
+    brightness:
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    cct:
+      selector:
+        number:
+          min: 0
+          max: 100
+    rgb:
+      selector:
+        color_rgb: null
 experimental_set_group_power:
   fields:
     device_id:

@@ -22,6 +22,7 @@ from custom_components.cync_lan.services import (
     SERVICE_QUERY_MESH_CREDENTIALS,
     SERVICE_REMOVE_DEVICE_FROM_SCENE,
     SERVICE_SET_GROUP_MEMBERSHIP,
+    SERVICE_SET_GROUP_COMBO,
     SERVICE_SET_GROUP_POWER,
     SERVICE_SET_INDICATOR_LED,
     SERVICE_SET_MOTION_SENSOR_SCHEDULE,
@@ -162,6 +163,7 @@ async def test_setup_registers_all_sixteen_services(hass):
     assert hass.services.has_service(DOMAIN, SERVICE_SET_INDICATOR_LED)
     assert hass.services.has_service(DOMAIN, SERVICE_SET_MOTION_SENSOR_SETTINGS)
     assert hass.services.has_service(DOMAIN, SERVICE_EXECUTE_SCENE)
+    assert hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO)
     assert hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_POWER)
     assert hass.services.has_service(DOMAIN, SERVICE_IDENTIFY_RAW_DEVICE)
     assert hass.services.has_service(DOMAIN, SERVICE_SET_MOTION_SENSOR_SCHEDULE)
@@ -192,6 +194,7 @@ async def test_unload_removes_services_when_no_entries_loaded(hass):
     assert not hass.services.has_service(DOMAIN, SERVICE_SET_INDICATOR_LED)
     assert not hass.services.has_service(DOMAIN, SERVICE_SET_MOTION_SENSOR_SETTINGS)
     assert not hass.services.has_service(DOMAIN, SERVICE_EXECUTE_SCENE)
+    assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO)
     assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_POWER)
     assert not hass.services.has_service(DOMAIN, SERVICE_SET_MOTION_SENSOR_SCHEDULE)
     assert not hass.services.has_service(DOMAIN, SERVICE_DELETE_SCENE)
@@ -1690,6 +1693,7 @@ async def test_experimental_gate_registers_nothing_unproven_by_default(hass):
         async_setup_services(hass)
 
         assert not hass.services.has_service(DOMAIN, SERVICE_EXECUTE_SCENE)
+        assert not hass.services.has_service(DOMAIN, SERVICE_SET_GROUP_COMBO)
         assert not hass.services.has_service(
             DOMAIN, SERVICE_PUSH_AUTOMATION_TO_HARDWARE
         )
@@ -1875,3 +1879,95 @@ async def test_motion_sensor_write_proceeds_once_the_device_is_awake(hass):
     node = entry.runtime_data.ncync_server.node_devices[5]
     node.set_motion_sensor_settings.assert_awaited_once()
     async_unload_services(hass)
+
+
+@pytest.fixture
+def combo_bridge(hass):
+    with _loaded_entry(hass, experimental=True) as entry:
+        members = [1, 2, 3, 4, 5]
+        proxy = SimpleNamespace(
+            node=SimpleNamespace(id=2), ready_to_control=True, observe_only=False,
+            mitm_mode=False, queue_id=b"test", messages=SimpleNamespace(control={}),
+            get_ctrl_msg_id_bytes=lambda: [1, 0], write=AsyncMock(return_value=True),
+        )
+        server = SimpleNamespace(
+            node_devices={i: SimpleNamespace(is_light=True) for i in members},
+            get_dev_tcp_pool=AsyncMock(return_value=[proxy]),
+        )
+        entry.runtime_data = SimpleNamespace(
+            ncync_server=server, bridge=CyncLanBridge(hass, entry.entry_id),
+            groups={32770: {"device_ids": members}},
+        )
+        bridge_device = _register_bridge_device(hass, entry)
+        async_setup_services(hass)
+
+        async def invoke(**fields):
+            data = {"device_id": bridge_device.id, "group_id": 32770, **fields}
+            await hass.services.async_call(DOMAIN, SERVICE_SET_GROUP_COMBO, data, blocking=True)
+
+        yield entry, proxy.write, invoke
+        async_unload_services(hass)
+
+
+@pytest.mark.parametrize(("fields", "expected"), [
+    ({"state": True, "brightness": 80, "cct": 24}, [1, 80, 24, 0, 0, 0]),
+    ({"state": True, "brightness": 1, "cct": 1}, [1, 1, 1, 0, 0, 0]),
+    ({"state": True, "brightness": 1, "cct": 0}, [1, 1, 0, 0, 0, 0]),
+    ({"state": True, "brightness": 50, "rgb": [4, 5, 6]}, [1, 50, 254, 4, 5, 6]),
+    ({"state": True}, [1, 43, 255, 0, 0, 0]),
+    ({"state": False}, [0, 44, 255, 0, 0, 0]),
+])
+async def test_combo_action_writes_one_native_group_frame(combo_bridge, fields, expected):
+    entry, write, invoke = combo_bridge
+    for i in range(1, 6):
+        await entry.runtime_data.bridge.parse_entity_state(
+            SimpleNamespace(dev_id=i, sub_id=0, brightness=38 + i * 2, power=i < 5)
+        )
+    await invoke(**fields)
+    write.assert_awaited_once()
+    packet = write.await_args.args[0]
+    assert packet[5:9] == b"test"
+    assert packet[12 + 14:-2] == bytes([2, 128, 240, 17, 2, *expected])
+
+
+async def test_combo_off_needs_reported_level(combo_bridge):
+    _, write, invoke = combo_bridge
+    with pytest.raises(HomeAssistantError, match="No reported brightness"):
+        await invoke(state=False)
+    write.assert_not_awaited()
+
+
+async def test_combo_rejects_unknown_group_and_nonlight(combo_bridge):
+    entry, write, invoke = combo_bridge
+    with pytest.raises(ServiceValidationError):
+        await invoke(group_id=32771, state=True)
+    with pytest.raises(ServiceValidationError, match="Omit brightness"):
+        await invoke(state=False, brightness=50)
+    entry.runtime_data.ncync_server.node_devices[5].is_light = False
+    with pytest.raises(ServiceValidationError, match="known lights"):
+        await invoke(state=True)
+    write.assert_not_awaited()
+
+
+async def test_combo_requires_opted_in_target(hass, combo_bridge):
+    from custom_components.cync_lan.const import CONF_ENABLE_EXPERIMENTAL
+
+    entry, write, invoke = combo_bridge
+    hass.config_entries.async_update_entry(entry, options={CONF_ENABLE_EXPERIMENTAL: False})
+    with pytest.raises(ServiceValidationError, match="experimental commands enabled"):
+        await invoke(state=True)
+    write.assert_not_awaited()
+
+
+@pytest.mark.parametrize("fields", [
+    {"group_id": 65535}, {"group_id": 255}, {"group_id": 32770.5},
+    {"rgb": [1, 2, 3], "cct": 50}, {"rgb": [1, 2]}, {"rgb": [1, 0, 256]},
+    {"brightness": 0}, {"brightness": 101}, {"cct": -1}, {"cct": 254},
+])
+async def test_combo_rejects_unsafe_fields(combo_bridge, fields):
+    import voluptuous as vol
+
+    _, write, invoke = combo_bridge
+    with pytest.raises(vol.Invalid):
+        await invoke(state=True, **fields)
+    write.assert_not_awaited()

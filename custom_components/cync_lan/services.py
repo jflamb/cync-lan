@@ -53,6 +53,7 @@ SERVICE_SET_INDICATOR_LED = "set_indicator_led"
 SERVICE_SET_INDICATOR_LED_LEGACY = "experimental_set_indicator_led"
 SERVICE_SET_MOTION_SENSOR_SETTINGS = "experimental_set_motion_sensor_settings"
 SERVICE_EXECUTE_SCENE = "experimental_execute_scene"
+SERVICE_SET_GROUP_COMBO = "experimental_set_group_combo"
 SERVICE_SET_GROUP_POWER = "experimental_set_group_power"
 SERVICE_SET_MOTION_SENSOR_SCHEDULE = "experimental_set_motion_sensor_schedule"
 SERVICE_DELETE_SCENE = "experimental_delete_scene"
@@ -225,6 +226,67 @@ async def _handle_execute_scene(hass: HomeAssistant, call: ServiceCall) -> None:
 
     _resolve_bridge_entry(hass, call.data[ATTR_DEVICE_ID])
     await execute_scene(call.data[ATTR_SCENE_ID])
+
+
+def _combo_integer(value: Any) -> int:
+    """Accept whole selector values without truncating addresses or accepting bool."""
+    if type(value) is int or (isinstance(value, float) and value.is_integer()):
+        return int(value)
+    raise vol.Invalid("Expected a whole number")
+
+
+async def _handle_set_group_combo(hass: HomeAssistant, call: ServiceCall) -> None:
+    """Send once to a known light group without invoking member services."""
+    from .group_combo import send_group_combo
+
+    data = call.data
+    entry = _resolve_bridge_entry(hass, data[ATTR_DEVICE_ID])
+    if entry not in hass.config_entries.async_loaded_entries(DOMAIN) or not entry.options.get(
+        CONF_ENABLE_EXPERIMENTAL, DEFAULT_ENABLE_EXPERIMENTAL
+    ):
+        raise ServiceValidationError("Select a loaded bridge with experimental commands enabled")
+    runtime = entry.runtime_data
+    group_id = data[ATTR_GROUP_ID]
+    group = (runtime.groups or {}).get(group_id)
+    members = group.get("device_ids") if group else None
+    server = runtime.ncync_server
+    if (
+        not isinstance(members, list)
+        or not members
+        or any(type(i) is not int or i not in server.node_devices for i in members)
+        or len(set(members)) != len(members)
+        or any(not server.node_devices[i].is_light for i in members)
+    ):
+        raise ServiceValidationError("Select an exported group containing only known lights")
+
+    state = data[ATTR_STATE]
+    cct = data.get(ATTR_CCT)
+    rgb = data.get(ATTR_RGB)
+    brightness = data.get(ATTR_BRIGHTNESS)
+    if not state and (brightness is not None or cct is not None or rgb is not None):
+        raise ServiceValidationError("Omit brightness and color when turning a group off")
+    if brightness is None:
+        # F0 always carries brightness. As in the cloud wrapper, average
+        # lit members for on and include unlit members for off.
+        levels = [
+            report.brightness
+            for i in members
+            if runtime.bridge.is_online(i)
+            and (report := runtime.bridge.get_state(i)) is not None
+            and (not state or report.power)
+            and type(report.brightness) is int
+            and 0 <= report.brightness <= 100
+        ]
+        if not levels and not state:
+            raise HomeAssistantError("No reported brightness is available for grouped off")
+        brightness = round(sum(levels) / len(levels)) if levels else 100
+        if state and not brightness:
+            brightness = 100
+
+    await send_group_combo(
+        server, group_id, set(members), state, brightness, cct,
+        (rgb[0], rgb[1], rgb[2]) if rgb is not None else None,
+    )
 
 
 async def _handle_set_group_power(hass: HomeAssistant, call: ServiceCall) -> None:
@@ -714,6 +776,18 @@ _SERVICE_SCHEMAS = {
             vol.Required(ATTR_SCENE_ID): vol.All(vol.Coerce(int), vol.Range(min=0, max=255)),
         }
     ),
+    SERVICE_SET_GROUP_COMBO: vol.Schema(
+        {
+            vol.Required(ATTR_DEVICE_ID): cv.string,
+            vol.Required(ATTR_GROUP_ID): vol.All(_combo_integer, vol.Range(min=32768, max=65534)),
+            vol.Required(ATTR_STATE): cv.boolean,
+            vol.Optional(ATTR_BRIGHTNESS): vol.All(_combo_integer, vol.Range(min=1, max=100)),
+            vol.Exclusive(ATTR_CCT, "color"): vol.All(_combo_integer, vol.Range(min=0, max=100)),
+            vol.Exclusive(ATTR_RGB, "color"): vol.All(
+                [vol.All(_combo_integer, vol.Range(min=0, max=255))], vol.Length(min=3, max=3)
+            ),
+        }
+    ),
     SERVICE_SET_GROUP_POWER: vol.Schema(
         {
             vol.Required(ATTR_DEVICE_ID): cv.string,
@@ -846,6 +920,7 @@ _HANDLERS: dict[
     SERVICE_SET_INDICATOR_LED: _handle_set_indicator_led,
     SERVICE_SET_MOTION_SENSOR_SETTINGS: _handle_set_motion_sensor_settings,
     SERVICE_EXECUTE_SCENE: _handle_execute_scene,
+    SERVICE_SET_GROUP_COMBO: _handle_set_group_combo,
     SERVICE_SET_GROUP_POWER: _handle_set_group_power,
     SERVICE_IDENTIFY_RAW_DEVICE: _handle_identify_raw_device,
     SERVICE_SET_MOTION_SENSOR_SCHEDULE: _handle_set_motion_sensor_schedule,
@@ -878,16 +953,24 @@ _CONFIRMED_SERVICES = frozenset({SERVICE_SET_INDICATOR_LED})
 _LEGACY_ALIASES = {SERVICE_SET_INDICATOR_LED_LEGACY: SERVICE_SET_INDICATOR_LED}
 
 
-def experimental_enabled(hass: HomeAssistant) -> bool:
-    """Whether any loaded Cync LAN entry has opted in to experimental
-    commands, via the hub's Configure screen."""
+def experimental_enabled(
+    hass: HomeAssistant, *, setting_up: ConfigEntry | None = None
+) -> bool:
+    """Include the entry finishing setup alongside previously loaded entries."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if setting_up is not None:
+        # HA marks it LOADED only after async_setup_entry returns. Include
+        # exactly this entry, leaving disabled or failed entries out.
+        entries = [*entries, setting_up]
     return any(
         entry.options.get(CONF_ENABLE_EXPERIMENTAL, DEFAULT_ENABLE_EXPERIMENTAL)
-        for entry in hass.config_entries.async_loaded_entries(DOMAIN)
+        for entry in entries
     )
 
 
-def async_setup_services(hass: HomeAssistant) -> None:
+def async_setup_services(
+    hass: HomeAssistant, *, setting_up: ConfigEntry | None = None
+) -> None:
     """Register the experimental services, but only if the user opted in.
 
     Every one of these sends a mesh command whose cmd_code is PREDICTED
@@ -905,7 +988,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
     """
     allowed = (
         set(_SERVICE_SCHEMAS)
-        if experimental_enabled(hass)
+        if experimental_enabled(hass, setting_up=setting_up)
         else set(_CONFIRMED_SERVICES)
     )
     _async_remove_services(hass, keep=allowed)

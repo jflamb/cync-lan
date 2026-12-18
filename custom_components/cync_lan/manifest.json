@@ -7,6 +7,10 @@
       "manufacturer_id": 529
     }
   ],
+  "categories": [
+    "lighting",
+    "plugs_switches"
+  ],
   "codeowners": [
     "@Proxy-alt"
   ],
