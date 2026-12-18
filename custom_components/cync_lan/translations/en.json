@@ -502,7 +502,7 @@
         },
         "cct": {
           "name": "White temperature",
-          "description": "Cync value from 1 (warm) to 100 (cool). Choose white or RGB for on."
+          "description": "Cync value from 0 (warm) to 100 (cool). Choose white or RGB for on."
         },
         "rgb": {
           "name": "RGB color",

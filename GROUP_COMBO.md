@@ -17,7 +17,7 @@ data:
   cct: 24
 ```
 
-3. For off, send only the two identifiers and `state: false`. The command includes mean reported brightness across online members. Missing reports prevent off. For on, set brightness explicitly to avoid the 100% fallback when no lit members report a usable level. Use native white values from 1 to 100 or one RGB triplet. Omit both to retain color.
+3. For off, send only the two identifiers and `state: false`. The command includes mean reported brightness across online members. Missing reports prevent off. For on, set brightness explicitly to avoid the 100% fallback when no lit members report a usable level. Use native white values from 0 to 100 or one RGB triplet. Omit both to retain color.
 4. Watch the physical lights and check individual reports and independent power readings after each command. A socket write does not prove that the mesh acted. Stop on partial or uncertain results. Do not automatically resend.
 5. Restore the previous experimental setting, local entry state, routing and cloud connectivity. Verify all members and restore the original scene unless someone changed it during the test.
 

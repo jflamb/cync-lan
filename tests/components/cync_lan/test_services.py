@@ -1912,6 +1912,7 @@ def combo_bridge(hass):
 @pytest.mark.parametrize(("fields", "expected"), [
     ({"state": True, "brightness": 80, "cct": 24}, [1, 80, 24, 0, 0, 0]),
     ({"state": True, "brightness": 1, "cct": 1}, [1, 1, 1, 0, 0, 0]),
+    ({"state": True, "brightness": 1, "cct": 0}, [1, 1, 0, 0, 0, 0]),
     ({"state": True, "brightness": 50, "rgb": [4, 5, 6]}, [1, 50, 254, 4, 5, 6]),
     ({"state": True}, [1, 43, 255, 0, 0, 0]),
     ({"state": False}, [0, 44, 255, 0, 0, 0]),
@@ -1961,7 +1962,7 @@ async def test_combo_requires_opted_in_target(hass, combo_bridge):
 @pytest.mark.parametrize("fields", [
     {"group_id": 65535}, {"group_id": 255}, {"group_id": 32770.5},
     {"rgb": [1, 2, 3], "cct": 50}, {"rgb": [1, 2]}, {"rgb": [1, 0, 256]},
-    {"brightness": 0}, {"brightness": 101}, {"cct": 254},
+    {"brightness": 0}, {"brightness": 101}, {"cct": -1}, {"cct": 254},
 ])
 async def test_combo_rejects_unsafe_fields(combo_bridge, fields):
     import voluptuous as vol

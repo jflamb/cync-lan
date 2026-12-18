@@ -782,7 +782,7 @@ _SERVICE_SCHEMAS = {
             vol.Required(ATTR_GROUP_ID): vol.All(_combo_integer, vol.Range(min=32768, max=65534)),
             vol.Required(ATTR_STATE): cv.boolean,
             vol.Optional(ATTR_BRIGHTNESS): vol.All(_combo_integer, vol.Range(min=1, max=100)),
-            vol.Exclusive(ATTR_CCT, "color"): vol.All(_combo_integer, vol.Range(min=1, max=100)),
+            vol.Exclusive(ATTR_CCT, "color"): vol.All(_combo_integer, vol.Range(min=0, max=100)),
             vol.Exclusive(ATTR_RGB, "color"): vol.All(
                 [vol.All(_combo_integer, vol.Range(min=0, max=255))], vol.Length(min=3, max=3)
             ),
