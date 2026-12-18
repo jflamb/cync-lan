@@ -95,3 +95,13 @@ def test_source_gap_does_not_hide_a_detected_update(monkeypatch, tmp_path):
     assert "New version" in report.read_text()
     monkeypatch.setattr(check_upstream, "library", lambda: (False, "Current"))
     assert check_upstream.main() == 0
+
+
+def test_release_hacs_validates_candidate_instead_of_previous_release():
+    job = workflow("prerelease_ha_integration")["jobs"]["hacs"]
+    assert job["uses"] == "./.github/workflows/hacs_validate.yml"
+    steps = workflow("hacs_validate")["jobs"]["hacs"]["steps"]
+    action = next(step for step in steps if step.get("uses", "").startswith("hacs/action@"))
+    assert action["env"]["REPOSITORY_REF"] == (
+        "${{ github.event.pull_request.head.sha || github.sha }}"
+    )

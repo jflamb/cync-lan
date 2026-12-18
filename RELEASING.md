@@ -24,8 +24,10 @@ gh workflow run prerelease_ha_integration.yml --repo "$repo" --ref main \
 gh run list --repo "$repo" --workflow prerelease_ha_integration.yml --commit "$sha"
 ```
 
-Open the run in Actions. Check the notes in the summary and wait for all
-validation jobs. The publish job stays skipped during a dry run.
+Open the run in Actions. Verify the notes in the summary and check that the
+HACS log shows `Repository: jflamb/cync-lan@<full-merge-sha>`. The validator
+fetches files remotely, so the workflow sets `REPOSITORY_REF` to the exact
+candidate. Stop if the logged revision differs. Wait for all validation jobs. The publish job stays skipped during a dry run.
 
 ## Publish after approval
 
